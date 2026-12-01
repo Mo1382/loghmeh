@@ -14,21 +14,11 @@ import AuthFormGroup from "./AuthFormGroup";
 import FormFooter from "./FormFooter";
 import FormErrorMessage from "../Auth/FormErrorMessage";
 
-const PERSISTENT_ROOT_ERROR_CODES = new Set([
-  ERROR_CODES.RATE_LIMIT_UNAVAILABLE,
-]);
+import { getFirstErrorMessage } from "@/utils/get-first-error-message";
 
-function getFirstErrorMessage(messages) {
-  if (Array.isArray(messages)) {
-    return (
-      messages.find(
-        (message) => typeof message === "string" && message.trim().length > 0
-      ) ?? ""
-    );
-  }
+import { clearNonPersistentRootError } from "@/utils/clear-non-persistent-root-error";
 
-  return typeof messages === "string" ? messages : "";
-}
+const FORM_FIELDS = ["identifier", "password"];
 
 export default function LoginForm() {
   const {
@@ -48,18 +38,16 @@ export default function LoginForm() {
     },
   });
 
-  // Clear non-persistent server errors when the user changes a field.
-  function clearRootErrorOnFieldChange() {
-    const errorType = getFieldState("root.server").error?.type;
-
-    if (!PERSISTENT_ROOT_ERROR_CODES.has(errorType)) {
-      clearErrors("root.server");
-    }
+  function handleFieldChange() {
+    clearNonPersistentRootError({
+      getFieldState,
+      clearErrors,
+    });
   }
 
   async function onSubmit(values) {
     // Clear previous server errors before a new valid submission.
-    clearErrors(["identifier", "password", "root.server"]);
+    clearErrors([...FORM_FIELDS, "root.server"]);
 
     const formData = new FormData();
 
@@ -75,7 +63,7 @@ export default function LoginForm() {
       let hasFieldErrors = false;
 
       // Map server-side field errors to React Hook Form.
-      for (const field of ["identifier", "password"]) {
+      for (const field of FORM_FIELDS) {
         const message = getFirstErrorMessage(serverFieldErrors[field]);
 
         if (message) {
@@ -122,11 +110,11 @@ export default function LoginForm() {
   }
 
   const identifierRegistration = register("identifier", {
-    onChange: clearRootErrorOnFieldChange,
+    onChange: handleFieldChange,
   });
 
   const passwordRegistration = register("password", {
-    onChange: clearRootErrorOnFieldChange,
+    onChange: handleFieldChange,
   });
 
   return (
@@ -135,19 +123,19 @@ export default function LoginForm() {
       onSubmit={handleSubmit(onSubmit)}
       aria-labelledby="login-heading"
       className="
-        mt-[22px] flex h-[476px] w-full shrink-0
-        flex-col rounded-[16px] border border-neutral-4
-        bg-neutral-1 px-[15px] pb-30 pt-[23px]
-        shadow-card
+    mt-[22px] flex h-auto w-full shrink-0
+    flex-col rounded-[16px] border border-neutral-4
+    bg-neutral-1 px-[15px] pb-30 pt-[23px]
+    shadow-card
 
-        md:mt-[27px] md:h-[519px]
-        md:rounded-[24px] md:px-[31px]
-        md:pb-[35px] md:pt-[35px]
+    md:mt-[27px]
+    md:rounded-[24px] md:px-[31px]
+    md:pb-36 md:pt-[35px]
 
-        lg:mt-32 lg:h-[548px]
-        lg:max-w-none lg:px-[37px]
-        lg:pb-[33px] lg:pt-[37px]
-      "
+    lg:mt-32
+    lg:max-w-none lg:px-[37px]
+    lg:pb-34 lg:pt-[37px]
+  "
     >
       {/* Input fields */}
       <div className="flex w-full shrink-0 flex-col gap-y-12 md:gap-y-14">
@@ -178,19 +166,11 @@ export default function LoginForm() {
         />
       </div>
 
-      {/* General server error — reserved space */}
-      <div
-        className="
-          mt-12 h-[18px] w-full shrink-0
-          md:h-5
-          lg:h-[21px]
-        "
-      >
-        <FormErrorMessage
-          message={errors.root?.server?.message}
-          className="h-full"
-        />
-      </div>
+      {errors.root?.server?.message ? (
+        <div className="mt-12 w-full shrink-0">
+          <FormErrorMessage message={errors.root.server.message} />
+        </div>
+      ) : null}
 
       {/* Authentication links */}
       <div
@@ -214,10 +194,9 @@ export default function LoginForm() {
       {/* Submit button */}
       <div
         className="
-    mt-auto shrink-0
-    pt-36
-    md:pt-40
-    lg:pt-[56px]
+    mt-36 shrink-0
+    md:mt-40
+    lg:mt-[56px]
   "
       >
         <AuthSubmitButton

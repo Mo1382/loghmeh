@@ -13,12 +13,7 @@ export default function FormErrorMessage({ message, id, className = "" }) {
   }
 
   return (
-    <p
-      id={id}
-      role="alert"
-      title={text}
-      className={`${baseClassName} ${className}`}
-    >
+    <p id={id} role="alert" className={`${baseClassName} ${className}`}>
       {text}
     </p>
   );

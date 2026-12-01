@@ -423,25 +423,44 @@ function throwUserDuplicateError(error) {
     Object.prototype.hasOwnProperty.call(keyPattern, "email") ||
     Object.prototype.hasOwnProperty.call(keyValue, "email")
   ) {
-    throw new AppError(
-      ERROR_CODES.EMAIL_ALREADY_EXISTS,
-      "حسابی با این ایمیل از قبل وجود دارد.",
-      { statusCode: 409 }
-    );
+    throw createDuplicateRegistrationError("email");
   }
 
   if (
     Object.prototype.hasOwnProperty.call(keyPattern, "username") ||
     Object.prototype.hasOwnProperty.call(keyValue, "username")
   ) {
-    throw new AppError(
-      ERROR_CODES.USERNAME_ALREADY_EXISTS,
-      "این نام کاربری قبلاً استفاده شده است.",
-      { statusCode: 409 }
-    );
+    throw createDuplicateRegistrationError("username");
   }
 
   throw error;
+}
+
+const DUPLICATE_REGISTRATION_ERRORS = {
+  email: {
+    code: ERROR_CODES.EMAIL_ALREADY_EXISTS,
+    message: "حسابی با این ایمیل از قبل وجود دارد.",
+  },
+  username: {
+    code: ERROR_CODES.USERNAME_ALREADY_EXISTS,
+    message: "این نام کاربری قبلاً استفاده شده است.",
+  },
+};
+
+/**
+ * Create a field-specific error for a duplicate registration value.
+ */
+function createDuplicateRegistrationError(field) {
+  const { code, message } = DUPLICATE_REGISTRATION_ERRORS[field];
+
+  return new AppError(code, message, {
+    statusCode: 409,
+    details: {
+      fieldErrors: {
+        [field]: [message],
+      },
+    },
+  });
 }
 
 /**
@@ -471,21 +490,13 @@ export async function registerUser({ username, email, password, title }) {
   const existingEmail = await findUserByEmail(email);
 
   if (existingEmail) {
-    throw new AppError(
-      ERROR_CODES.EMAIL_ALREADY_EXISTS,
-      "حسابی با این ایمیل از قبل وجود دارد.",
-      { statusCode: 409 }
-    );
+    throw createDuplicateRegistrationError("email");
   }
 
   const existingUsername = await findUserByUsername(username);
 
   if (existingUsername) {
-    throw new AppError(
-      ERROR_CODES.USERNAME_ALREADY_EXISTS,
-      "این نام کاربری قبلاً استفاده شده است.",
-      { statusCode: 409 }
-    );
+    throw createDuplicateRegistrationError("username");
   }
 
   const passwordHash = await bcrypt.hash(password, 12);

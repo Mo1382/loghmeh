@@ -17,6 +17,10 @@ import FormFooter from "./FormFooter";
 
 import SelectDropdown from "@/components/ui/Select/SelectDropdown";
 
+import { getFirstErrorMessage } from "@/utils/get-first-error-message";
+
+import { clearNonPersistentRootError } from "@/utils/clear-non-persistent-root-error";
+
 /*
  * ============================================================================
  * Constants
@@ -49,28 +53,6 @@ const TITLE_OPTIONS = [
 
 const FORM_FIELDS = ["username", "email", "password", "title"];
 
-const PERSISTENT_ROOT_ERROR_CODES = new Set([
-  ERROR_CODES.RATE_LIMIT_UNAVAILABLE,
-]);
-
-/*
- * ============================================================================
- * Helpers
- * ============================================================================
- */
-
-function getFirstErrorMessage(messages) {
-  if (Array.isArray(messages)) {
-    return (
-      messages.find(
-        (message) => typeof message === "string" && message.trim().length > 0
-      ) ?? ""
-    );
-  }
-
-  return typeof messages === "string" ? messages : "";
-}
-
 /*
  * ============================================================================
  * Register Form
@@ -98,18 +80,11 @@ export default function RegisterForm() {
     },
   });
 
-  /*
-   * --------------------------------------------------------------------------
-   * Root Error Handling
-   * --------------------------------------------------------------------------
-   */
-
-  function clearRootErrorOnFieldChange() {
-    const errorType = getFieldState("root.server").error?.type;
-
-    if (!PERSISTENT_ROOT_ERROR_CODES.has(errorType)) {
-      clearErrors("root.server");
-    }
+  function handleFieldChange() {
+    clearNonPersistentRootError({
+      getFieldState,
+      clearErrors,
+    });
   }
 
   /*
@@ -196,15 +171,15 @@ export default function RegisterForm() {
    */
 
   const usernameRegistration = register("username", {
-    onChange: clearRootErrorOnFieldChange,
+    onChange: handleFieldChange,
   });
 
   const emailRegistration = register("email", {
-    onChange: clearRootErrorOnFieldChange,
+    onChange: handleFieldChange,
   });
 
   const passwordRegistration = register("password", {
-    onChange: clearRootErrorOnFieldChange,
+    onChange: handleFieldChange,
   });
 
   /*
@@ -283,7 +258,7 @@ export default function RegisterForm() {
                 value={field.value}
                 onChange={(value) => {
                   field.onChange(value);
-                  clearRootErrorOnFieldChange();
+                  handleFieldChange();
                 }}
                 onBlur={field.onBlur}
                 error={fieldState.error?.message}
@@ -294,7 +269,6 @@ export default function RegisterForm() {
         </div>
 
         {/* Email */}
-
         <AuthFormGroup
           inputId="register-email"
           label="ایمیل"
@@ -311,7 +285,6 @@ export default function RegisterForm() {
         />
 
         {/* Password */}
-
         <AuthFormGroup
           inputId="register-password"
           label="رمز عبور"

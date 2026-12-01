@@ -5,6 +5,8 @@ import { USER_TITLES } from "@/constants/enums";
 import AppError from "@/lib/errors/AppError";
 
 const mocks = vi.hoisted(() => ({
+  connectDB: vi.fn(),
+
   getClientIpAddress: vi.fn(),
 
   createIpIdentifier: vi.fn(),
@@ -24,6 +26,10 @@ const mocks = vi.hoisted(() => ({
  * Module Mocks
  * ============================================================================
  */
+
+vi.mock("@/lib/db", () => ({
+  connectDB: mocks.connectDB,
+}));
 
 vi.mock("@/lib/rate-limit/get-client-ip-address", () => ({
   getClientIpAddress: mocks.getClientIpAddress,
@@ -175,6 +181,8 @@ function createRateLimitUnavailableError() {
 
 beforeEach(() => {
   vi.resetAllMocks();
+
+  mocks.connectDB.mockResolvedValue(undefined);
 
   // Client IP helper succeeds by default.
   mocks.getClientIpAddress.mockResolvedValue(CLIENT_IP);
@@ -547,31 +555,45 @@ describe("Registration service", () => {
   it.each([
     {
       code: ERROR_CODES.EMAIL_ALREADY_EXISTS,
+      field: "email",
       message: "حسابی با این ایمیل از قبل وجود دارد.",
     },
     {
       code: ERROR_CODES.USERNAME_ALREADY_EXISTS,
+      field: "username",
       message: "این نام کاربری قبلاً استفاده شده است.",
     },
-  ])("preserves registration errors: $code", async ({ code, message }) => {
-    const registrationError = new AppError(code, message, {
-      statusCode: 409,
-    });
+  ])(
+    "returns duplicate $field errors as field errors",
+    async ({ code, field, message }) => {
+      const registrationError = new AppError(code, message, {
+        statusCode: 409,
+        details: {
+          fieldErrors: {
+            [field]: [message],
+          },
+        },
+      });
 
-    mocks.registerUser.mockRejectedValueOnce(registrationError);
+      mocks.registerUser.mockRejectedValueOnce(registrationError);
 
-    const response = await registerAction(createValidFormData());
+      const response = await registerAction(createValidFormData());
 
-    expectErrorResponse(response, code);
+      expectErrorResponse(response, code);
 
-    expect(response.error.message).toBe(message);
+      expect(response.error.message).toBe(message);
 
-    expect(mocks.checkRateLimit).toHaveBeenCalledTimes(1);
+      expect(response.error.fieldErrors).toEqual({
+        [field]: [message],
+      });
 
-    expect(mocks.registerUser).toHaveBeenCalledTimes(1);
+      expect(response.error.formErrors).toEqual([]);
 
-    expect(mocks.redirect).not.toHaveBeenCalled();
-  });
+      expect(mocks.checkRateLimit).toHaveBeenCalledTimes(1);
+      expect(mocks.registerUser).toHaveBeenCalledTimes(1);
+      expect(mocks.redirect).not.toHaveBeenCalled();
+    }
+  );
 
   it("returns an internal error when the registration service throws an unexpected error", async () => {
     const serviceError = new Error("Registration service failed");
@@ -606,6 +628,8 @@ describe("Successful registration and redirect", () => {
   it("redirects to email verification when email submission is accepted", async () => {
     await expectRegisterRedirect(ACCEPTED_EMAIL_REDIRECT);
 
+    expect(mocks.connectDB).toHaveBeenCalledTimes(1);
+
     expect(mocks.getClientIpAddress).toHaveBeenCalledTimes(1);
 
     expect(mocks.createIpIdentifier).toHaveBeenCalledWith(
@@ -630,6 +654,7 @@ describe("Successful registration and redirect", () => {
       mocks.getClientIpAddress.mock.invocationCallOrder[0],
       mocks.createIpIdentifier.mock.invocationCallOrder[0],
       mocks.checkRateLimit.mock.invocationCallOrder[0],
+      mocks.connectDB.mock.invocationCallOrder[0],
       mocks.registerUser.mock.invocationCallOrder[0],
       mocks.redirect.mock.invocationCallOrder[0],
     ];
@@ -672,5 +697,31 @@ describe("Successful registration and redirect", () => {
     );
 
     expect(mocks.registerUser).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Database connection", () => {
+  it("returns an internal error when the database connection fails", async () => {
+    const databaseError = new Error("MongoDB connection failed");
+
+    const consoleErrorSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+
+    mocks.connectDB.mockRejectedValueOnce(databaseError);
+
+    const response = await registerAction(createValidFormData());
+
+    expectErrorResponse(response, ERROR_CODES.INTERNAL_SERVER_ERROR);
+
+    expect(response.error.message).toBe(INTERNAL_SERVER_ERROR_MESSAGE);
+
+    expect(mocks.checkRateLimit).toHaveBeenCalledTimes(1);
+    expect(mocks.connectDB).toHaveBeenCalledTimes(1);
+
+    expect(mocks.registerUser).not.toHaveBeenCalled();
+    expect(mocks.redirect).not.toHaveBeenCalled();
+
+    expect(consoleErrorSpy).toHaveBeenCalledWith(databaseError);
   });
 });

@@ -12,6 +12,7 @@ import {
 
 import ChevronDown from "@/components/icons/ChevronDown";
 import ChevronUp from "@/components/icons/ChevronUp";
+import FormErrorMessage from "@/components/ui/Auth/FormErrorMessage";
 
 /*
  * ============================================================================
@@ -39,7 +40,7 @@ const baseLabelClassName = `
 `;
 
 const baseMenuClassName = `
-  absolute right-0 top-[calc(100%+16px)] z-30
+  absolute right-0 z-30
   max-h-64 w-full overflow-y-auto
   border border-neutral-5 bg-neutral-1
   text-right font-normal text-neutral-8
@@ -49,11 +50,9 @@ const baseMenuClassName = `
 const baseOptionClassName = `
   flex w-full items-center justify-between
   border-b border-neutral-4
-  py-14 text-15
   transition-colors
   last:border-b-0
 `;
-
 const radioClassName = `
   flex h-22 w-22 shrink-0 items-center justify-center
   rounded-full border border-red-300 bg-red-50
@@ -235,10 +234,10 @@ const SelectDropdown = forwardRef(function SelectDropdown(
     setIsOpen(true);
   }
 
-  function closeDropdown() {
+  const closeDropdown = useCallback(() => {
     setIsOpen(false);
     setActiveIndex(-1);
-  }
+  }, []);
 
   /*
    * --------------------------------------------------------------------------
@@ -251,16 +250,17 @@ const SelectDropdown = forwardRef(function SelectDropdown(
       return;
     }
 
-    if (!isControlled) {
-      setInternalValue(option.value);
+    const hasValueChanged = !Object.is(option.value, selectedValue);
+
+    if (hasValueChanged) {
+      if (!isControlled) {
+        setInternalValue(option.value);
+      }
+
+      onChange?.(option.value, option);
     }
 
-    onChange?.(option.value, option);
-
     closeDropdown();
-
-    // Mark the field as touched when an option is selected.
-    onBlur?.();
 
     triggerRef.current?.focus();
   }
@@ -360,7 +360,14 @@ const SelectDropdown = forwardRef(function SelectDropdown(
     return () => {
       document.removeEventListener("pointerdown", handlePointerDown);
     };
-  }, [isOpen]);
+  }, [isOpen, closeDropdown]);
+
+  useEffect(() => {
+    if (disabled) {
+      setIsOpen(false);
+      setActiveIndex(-1);
+    }
+  }, [disabled]);
 
   /*
    * --------------------------------------------------------------------------
@@ -397,9 +404,10 @@ const SelectDropdown = forwardRef(function SelectDropdown(
   const menuSizeClassName =
     size === "compact"
       ? "top-[calc(100%+10px)] rounded-2xl px-14 text-14"
-      : "rounded-[24px] px-20 text-15";
+      : "top-[calc(100%+16px)] rounded-[24px] px-20 text-15";
 
-  const optionSizeClassName = size === "compact" ? "py-12" : "py-14";
+  const optionSizeClassName =
+    size === "compact" ? "py-12 text-14" : "py-14 text-15";
 
   const layoutClassName =
     layout === "inline"
@@ -414,7 +422,6 @@ const SelectDropdown = forwardRef(function SelectDropdown(
   return (
     <div ref={rootRef} dir="rtl" className={`${layoutClassName} ${className}`}>
       {/* Label */}
-
       {label && (
         <label
           id={labelId}
@@ -427,7 +434,6 @@ const SelectDropdown = forwardRef(function SelectDropdown(
 
       <div className={fieldLayoutClassName}>
         {/* Trigger */}
-
         <button
           ref={setTriggerRef}
           id={selectId}
@@ -455,10 +461,11 @@ const SelectDropdown = forwardRef(function SelectDropdown(
           }}
           onKeyDown={handleKeyDown}
           onBlur={(event) => {
-            if (!rootRef.current?.contains(event.relatedTarget)) {
-              closeDropdown();
+            if (rootRef.current?.contains(event.relatedTarget)) {
+              return;
             }
 
+            closeDropdown();
             onBlur?.(event);
           }}
           className={`
@@ -486,7 +493,6 @@ const SelectDropdown = forwardRef(function SelectDropdown(
         </button>
 
         {/* Options */}
-
         <ul
           id={listboxId}
           role="listbox"
@@ -519,11 +525,12 @@ const SelectDropdown = forwardRef(function SelectDropdown(
     ${baseOptionClassName}
     ${optionSizeClassName}
     ${option.disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer"}
+    ${isActive ? "font-medium text-red-600" : ""}
   `}
                 >
                   <span>{option.label}</span>
 
-                  <span className={radioClassName}>
+                  <span className={radioClassName} aria-hidden="true">
                     {isSelected && (
                       <span className="h-14 w-14 rounded-full bg-red-500" />
                     )}
@@ -546,20 +553,11 @@ const SelectDropdown = forwardRef(function SelectDropdown(
         )}
 
         {/* Error Message */}
-
-        {error && (
-          <p
-            id={errorId}
-            role="alert"
-            className="
-              mt-10 block text-right
-              text-12 font-normal text-red-500
-              md:mt-12 md:text-14
-            "
-          >
-            {error}
-          </p>
-        )}
+        <FormErrorMessage
+          id={errorId}
+          message={error}
+          className="mt-10 font-normal md:mt-12"
+        />
       </div>
     </div>
   );

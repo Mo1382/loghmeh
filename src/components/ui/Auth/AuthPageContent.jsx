@@ -2,7 +2,6 @@ export default function AuthPageContent({
   title,
   icon: Icon,
   headingId,
-  centerVertically = false,
   children,
 }) {
   return (
@@ -27,7 +26,7 @@ export default function AuthPageContent({
           pt-10 pb-10
           md:pt-20 md:pb-20
           lg:pt-[68px] lg:pb-[68px]
-          ${centerVertically ? "my-auto" : ""}
+          my-auto
         `}
       >
         <header

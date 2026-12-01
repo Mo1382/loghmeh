@@ -208,7 +208,13 @@ function createPasswordResetToken(overrides = {}) {
 // Test helpers
 // ============================================================================
 
-async function expectAppError(promise, code, statusCode = 400, message) {
+async function expectAppError(
+  promise,
+  code,
+  statusCode = 400,
+  message,
+  details
+) {
   const error = await promise.then(
     () => undefined,
     (reason) => reason
@@ -223,6 +229,10 @@ async function expectAppError(promise, code, statusCode = 400, message) {
 
   if (message !== undefined) {
     expectedError.message = message;
+  }
+
+  if (details !== undefined) {
+    expectedError.details = details;
   }
 
   expect(error).toMatchObject(expectedError);
@@ -461,6 +471,8 @@ describe("registerUser()", () => {
   });
 
   it("rejects registration when the email already exists", async () => {
+    const message = "حسابی با این ایمیل از قبل وجود دارد.";
+
     findUserByEmail.mockResolvedValue(createUser());
 
     await expectAppError(
@@ -470,7 +482,13 @@ describe("registerUser()", () => {
         password: VALID_PASSWORD,
       }),
       ERROR_CODES.EMAIL_ALREADY_EXISTS,
-      409
+      409,
+      message,
+      {
+        fieldErrors: {
+          email: [message],
+        },
+      }
     );
 
     expect(findUserByUsername).not.toHaveBeenCalled();
@@ -479,6 +497,8 @@ describe("registerUser()", () => {
   });
 
   it("rejects registration when the username already exists", async () => {
+    const message = "این نام کاربری قبلاً استفاده شده است.";
+
     findUserByEmail.mockResolvedValue(null);
     findUserByUsername.mockResolvedValue(createUser());
 
@@ -489,7 +509,13 @@ describe("registerUser()", () => {
         password: VALID_PASSWORD,
       }),
       ERROR_CODES.USERNAME_ALREADY_EXISTS,
-      409
+      409,
+      message,
+      {
+        fieldErrors: {
+          username: [message],
+        },
+      }
     );
 
     expect(createUserInRepository).not.toHaveBeenCalled();
@@ -504,6 +530,7 @@ describe("registerUser()", () => {
         keyValue: { email: "cook@example.com" },
       },
       expectedCode: ERROR_CODES.EMAIL_ALREADY_EXISTS,
+      expectedMessage: "حسابی با این ایمیل از قبل وجود دارد.",
     },
     {
       field: "username",
@@ -512,10 +539,11 @@ describe("registerUser()", () => {
         keyValue: { username: "Cook_123" },
       },
       expectedCode: ERROR_CODES.USERNAME_ALREADY_EXISTS,
+      expectedMessage: "این نام کاربری قبلاً استفاده شده است.",
     },
   ])(
     "maps a duplicate $field database error to the corresponding AppError",
-    async ({ duplicateKey, expectedCode }) => {
+    async ({ field, duplicateKey, expectedCode, expectedMessage }) => {
       const duplicateError = Object.assign(new Error("Duplicate key"), {
         code: 11000,
         ...duplicateKey,
@@ -532,7 +560,13 @@ describe("registerUser()", () => {
           password: VALID_PASSWORD,
         }),
         expectedCode,
-        409
+        409,
+        expectedMessage,
+        {
+          fieldErrors: {
+            [field]: [expectedMessage],
+          },
+        }
       );
 
       expect(createUserInRepository).toHaveBeenCalledOnce();

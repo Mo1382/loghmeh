@@ -12,6 +12,8 @@ import { registerUser } from "@/services/auth.service";
 
 import { registerUserSchema } from "@/validations/auth.validation";
 
+import { connectDB } from "@/lib/db";
+
 import { getClientIpAddress } from "@/lib/rate-limit/get-client-ip-address";
 
 import { getSingleFormDataValue } from "@/lib/form-data/get-single-form-data-value";
@@ -89,6 +91,8 @@ export async function registerAction(formData) {
     if (!parsedInput.success) {
       throw parsedInput.error;
     }
+
+    await connectDB();
 
     const result = await registerUser(parsedInput.data);
 

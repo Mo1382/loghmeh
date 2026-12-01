@@ -18,7 +18,6 @@ export default function RegisterPage() {
         title="ثبت‌نام"
         icon={LogInIcon}
         headingId="register-heading"
-        centerVertically
       >
         <RegisterForm />
       </AuthPageContent>
