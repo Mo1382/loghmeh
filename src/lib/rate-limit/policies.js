@@ -47,8 +47,14 @@ export const changePasswordLimiter = createLimiter({
   window: "10 m",
 });
 
-export const verifyEmailLimiter = createLimiter({
-  name: "auth:verify-email",
+export const verifyEmailIpLimiter = createLimiter({
+  name: "auth:verify-email:ip",
+  requests: 20,
+  window: "10 m",
+});
+
+export const verifyEmailEmailLimiter = createLimiter({
+  name: "auth:verify-email:email",
   requests: 5,
   window: "10 m",
 });

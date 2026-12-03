@@ -114,6 +114,13 @@ export const verificationCodeSchema = z
   })
   .strict();
 
+export const verifyEmailSchema = z
+  .object({
+    email: emailSchema,
+    code: verificationCodeSchema.shape.code,
+  })
+  .strict();
+
 /**
  * Reset password — Step 3.
  */

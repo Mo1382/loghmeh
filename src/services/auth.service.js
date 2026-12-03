@@ -62,9 +62,11 @@ const PASSWORD_RESET_TOKEN_TTL_MS = 10 * 60 * 1000;
 // Precomputed bcrypt hash used for the dummy comparison when a login user is not found.
 // Generated once with the command below.
 // node -e "const bcrypt = require('bcryptjs'); const crypto = require('node:crypto'); bcrypt.hash(crypto.randomBytes(32).toString('hex'), 12).then(console.log).catch((error) => { console.error(error); process.exitCode = 1; });"
-
 const DUMMY_PASSWORD_HASH =
   "$2b$12$hh179ZA2yZp8q4ilosF33uqW6X.XkAXjWkF/w96B4lQJiKTa54cHm";
+
+const DUMMY_VERIFICATION_CODE_HASH =
+  "$2b$10$qNU/HOE3KUZCy7APkbvPI.TDMQK19snoKlGLPNX3AmHvaJlAOgeIi";
 
 /** Maximum accepted length of the serialized password-reset token. */
 const MAX_PASSWORD_RESET_TOKEN_LENGTH = 2048;
@@ -602,12 +604,43 @@ export async function resendVerificationCode({ email }) {
 }
 
 /**
- * Verify a pending user’s email and consume the verification code in the same
+ * Verify a pending user's email and consume the verification code in the same
  * transaction.
+ *
+ * User and verification-code lookups, followed by exactly one bcrypt
+ * comparison, are performed before checking account and code validity.
+ *
+ * This reduces timing differences between common verification failures.
  */
 export async function verifyEmail({ email, code }) {
-  const user = await findUserByEmail(email);
+  // Always perform both lookups, regardless of whether the user exists.
+  const [user, verificationCode] = await Promise.all([
+    findUserByEmail(email),
+    findActiveVerificationCode(
+      email,
+      VERIFICATION_CODE_PURPOSES.EMAIL_VERIFICATION
+    ),
+  ]);
 
+  const hasUsableVerificationCode =
+    verificationCode &&
+    isStrictGenerationId(verificationCode.generationId) &&
+    typeof verificationCode.codeHash === "string" &&
+    verificationCode.codeHash.length > 0;
+
+  const isValidCode = isValidVerificationCode(code);
+
+  // Use a safe candidate for malformed direct Service calls.
+  const candidateCode = isValidCode ? code : "000000";
+
+  // Always execute exactly one bcrypt comparison.
+  const comparisonHash = hasUsableVerificationCode
+    ? verificationCode.codeHash
+    : DUMMY_VERIFICATION_CODE_HASH;
+
+  const codeMatches = await bcrypt.compare(candidateCode, comparisonHash);
+
+  // Check account state only after the comparison.
   if (!user) {
     throw new AppError(ERROR_CODES.USER_NOT_FOUND, "کاربر پیدا نشد.", {
       statusCode: 404,
@@ -630,11 +663,6 @@ export async function verifyEmail({ email, code }) {
     );
   }
 
-  const verificationCode = await findActiveVerificationCode(
-    user.email,
-    VERIFICATION_CODE_PURPOSES.EMAIL_VERIFICATION
-  );
-
   if (!verificationCode) {
     throw new AppError(
       ERROR_CODES.VERIFICATION_CODE_NOT_FOUND,
@@ -643,25 +671,7 @@ export async function verifyEmail({ email, code }) {
     );
   }
 
-  if (!isStrictGenerationId(verificationCode.generationId)) {
-    throw new AppError(
-      ERROR_CODES.INVALID_VERIFICATION_CODE,
-      "کد تأیید نامعتبر است.",
-      { statusCode: 400 }
-    );
-  }
-
-  if (!isValidVerificationCode(code)) {
-    throw new AppError(
-      ERROR_CODES.INVALID_VERIFICATION_CODE,
-      "کد تأیید نامعتبر است.",
-      { statusCode: 400 }
-    );
-  }
-
-  const codeMatches = await bcrypt.compare(code, verificationCode.codeHash);
-
-  if (!codeMatches) {
+  if (!hasUsableVerificationCode || !isValidCode || !codeMatches) {
     throw new AppError(
       ERROR_CODES.INVALID_VERIFICATION_CODE,
       "کد تأیید نامعتبر است.",

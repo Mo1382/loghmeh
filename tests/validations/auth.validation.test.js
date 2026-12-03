@@ -7,6 +7,7 @@ import {
   registerUserSchema,
   resetPasswordSchema,
   verificationCodeSchema,
+  verifyEmailSchema,
 } from "@/validations/auth.validation";
 
 import { USER_TITLES } from "@/constants/enums";
@@ -969,6 +970,127 @@ describe("verificationCodeSchema", () => {
       expect.objectContaining({
         code: "unrecognized_keys",
         keys: ["email"],
+      })
+    );
+  });
+});
+
+/**
+ * ============================================================================
+ * verifyEmailSchema
+ * ============================================================================
+ *
+ * Covers:
+ * - Required email and verification-code fields
+ * - Email normalization
+ * - Persian and Arabic-Indic digit normalization
+ * - Email and verification-code validation
+ * - String input contract
+ * - Strict object behavior
+ */
+
+describe("verifyEmailSchema", () => {
+  const validInput = {
+    email: "test@example.com",
+    code: "123456",
+  };
+
+  test("accepts a valid email-verification payload", () => {
+    expectValid(verifyEmailSchema, validInput);
+  });
+
+  test.each(["email", "code"])(
+    "rejects email verification without %s",
+    (field) => {
+      const data = { ...validInput };
+
+      delete data[field];
+
+      const result = expectInvalid(verifyEmailSchema, data);
+
+      expect(hasIssueAtPath(result, [field])).toBe(true);
+    }
+  );
+
+  test("trims and lowercases email", () => {
+    const result = expectValid(verifyEmailSchema, {
+      ...validInput,
+      email: "  TEST@Example.COM  ",
+    });
+
+    expect(result.data.email).toBe("test@example.com");
+  });
+
+  test("normalizes Persian verification-code digits", () => {
+    const result = expectValid(verifyEmailSchema, {
+      ...validInput,
+      code: "۱۲۳۴۵۶",
+    });
+
+    expect(result.data.code).toBe("123456");
+  });
+
+  test("normalizes Arabic-Indic verification-code digits", () => {
+    const result = expectValid(verifyEmailSchema, {
+      ...validInput,
+      code: "١٢٣٤٥٦",
+    });
+
+    expect(result.data.code).toBe("123456");
+  });
+
+  test("trims email and verification code", () => {
+    const result = expectValid(verifyEmailSchema, {
+      email: "  TEST@Example.COM  ",
+      code: " ۱۲۳۴۵۶ ",
+    });
+
+    expect(result.data).toEqual({
+      email: "test@example.com",
+      code: "123456",
+    });
+  });
+
+  test("rejects an invalid email", () => {
+    const result = expectInvalid(verifyEmailSchema, {
+      ...validInput,
+      email: "invalid-email",
+    });
+
+    expect(hasIssueAtPath(result, ["email"])).toBe(true);
+  });
+
+  test.each(["12345", "1234567", "12345a", "abcdef", "12 3456", ""])(
+    "rejects an invalid verification code: %s",
+    (code) => {
+      const result = expectInvalid(verifyEmailSchema, {
+        ...validInput,
+        code,
+      });
+
+      expect(hasIssueAtPath(result, ["code"])).toBe(true);
+    }
+  );
+
+  test("rejects a non-string verification code", () => {
+    const result = expectInvalid(verifyEmailSchema, {
+      ...validInput,
+      code: 123456,
+    });
+
+    expect(hasIssueAtPath(result, ["code"])).toBe(true);
+  });
+
+  test("rejects unknown fields", () => {
+    const result = expectInvalid(verifyEmailSchema, {
+      ...validInput,
+      unexpectedField: true,
+    });
+
+    expect(result.error.issues).toContainEqual(
+      expect.objectContaining({
+        code: "unrecognized_keys",
+        keys: ["unexpectedField"],
       })
     );
   });

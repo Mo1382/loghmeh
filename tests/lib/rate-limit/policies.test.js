@@ -54,8 +54,14 @@ const POLICY_CASES = [
     window: "10 m",
   },
   {
-    exportName: "verifyEmailLimiter",
-    name: "auth:verify-email",
+    exportName: "verifyEmailIpLimiter",
+    name: "auth:verify-email:ip",
+    requests: 20,
+    window: "10 m",
+  },
+  {
+    exportName: "verifyEmailEmailLimiter",
+    name: "auth:verify-email:email",
     requests: 5,
     window: "10 m",
   },

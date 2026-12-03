@@ -797,39 +797,95 @@ describe("resendVerificationCode()", () => {
 // verifyEmail
 // ============================================================================
 
+// ============================================================================
+// verifyEmail
+// ============================================================================
+
 describe("verifyEmail()", () => {
-  it("rejects a missing user", async () => {
+  const EMAIL = "cook@example.com";
+  const CODE = "123456";
+  const VERIFICATION_CODE_HASH = "stored-verification-code-hash";
+
+  function expectVerificationLookups(email = EMAIL) {
+    expect(findUserByEmail).toHaveBeenCalledOnce();
+    expect(findUserByEmail).toHaveBeenCalledWith(email);
+
+    expect(findActiveVerificationCode).toHaveBeenCalledOnce();
+    expect(findActiveVerificationCode).toHaveBeenCalledWith(
+      email,
+      VERIFICATION_CODE_PURPOSES.EMAIL_VERIFICATION
+    );
+
+    const compareOrder = bcryptCompare.mock.invocationCallOrder[0];
+
+    expect(findUserByEmail.mock.invocationCallOrder[0]).toBeLessThan(
+      compareOrder
+    );
+
+    expect(findActiveVerificationCode.mock.invocationCallOrder[0]).toBeLessThan(
+      compareOrder
+    );
+  }
+
+  function expectSingleVerificationComparison(
+    candidateCode,
+    { useDummyHash = false } = {}
+  ) {
+    expect(bcryptCompare).toHaveBeenCalledOnce();
+    expect(bcryptHash).not.toHaveBeenCalled();
+
+    const [actualCode, actualHash] = bcryptCompare.mock.calls[0];
+
+    expect(actualCode).toBe(candidateCode);
+
+    if (useDummyHash) {
+      // The dummy hash must use the same bcrypt cost as real code hashes.
+      expect(actualHash).toMatch(/^\$2b\$10\$/);
+      expect(actualHash).not.toBe(VERIFICATION_CODE_HASH);
+    } else {
+      expect(actualHash).toBe(VERIFICATION_CODE_HASH);
+    }
+  }
+
+  it("performs both lookups and one dummy comparison when the user does not exist", async () => {
     findUserByEmail.mockResolvedValue(null);
+    findActiveVerificationCode.mockResolvedValue(null);
 
     await expectAppError(
       verifyEmail({
         email: "missing@example.com",
-        code: "123456",
+        code: CODE,
       }),
       ERROR_CODES.USER_NOT_FOUND,
       404
     );
 
-    expectNoBcryptCalls();
+    expectVerificationLookups("missing@example.com");
+
+    expectSingleVerificationComparison(CODE, {
+      useDummyHash: true,
+    });
 
     expect(consumeVerificationCode).not.toHaveBeenCalled();
     expect(verifyUserEmail).not.toHaveBeenCalled();
+    expect(withTransaction).not.toHaveBeenCalled();
   });
 
-  it("rejects an already verified email before looking up a verification code", async () => {
+  it("performs both lookups and compares the code before rejecting an already verified email", async () => {
     findUserByEmail.mockResolvedValue(createUser());
 
     await expectAppError(
       verifyEmail({
-        email: "cook@example.com",
-        code: "123456",
+        email: EMAIL,
+        code: CODE,
       }),
       ERROR_CODES.EMAIL_ALREADY_VERIFIED,
       409
     );
 
-    expect(findActiveVerificationCode).not.toHaveBeenCalled();
-    expectNoBcryptCalls();
+    expectVerificationLookups();
+    expectSingleVerificationComparison(CODE);
+
     expect(consumeVerificationCode).not.toHaveBeenCalled();
     expect(verifyUserEmail).not.toHaveBeenCalled();
     expect(withTransaction).not.toHaveBeenCalled();
@@ -837,7 +893,7 @@ describe("verifyEmail()", () => {
 
   it.each([
     {
-      description: "an active account",
+      description: "an active account with an unverified email",
       accountStatus: ACCOUNT_STATUSES.ACTIVE,
     },
     {
@@ -849,7 +905,7 @@ describe("verifyEmail()", () => {
       accountStatus: ACCOUNT_STATUSES.DEACTIVATED,
     },
   ])(
-    "rejects email verification for $description",
+    "performs both lookups and a comparison before rejecting $description",
     async ({ accountStatus }) => {
       findUserByEmail.mockResolvedValue(
         createUser({
@@ -860,22 +916,23 @@ describe("verifyEmail()", () => {
 
       await expectAppError(
         verifyEmail({
-          email: "cook@example.com",
-          code: "123456",
+          email: EMAIL,
+          code: CODE,
         }),
         ERROR_CODES.FORBIDDEN,
         403
       );
 
-      expect(findActiveVerificationCode).not.toHaveBeenCalled();
-      expectNoBcryptCalls();
+      expectVerificationLookups();
+      expectSingleVerificationComparison(CODE);
+
       expect(consumeVerificationCode).not.toHaveBeenCalled();
       expect(verifyUserEmail).not.toHaveBeenCalled();
       expect(withTransaction).not.toHaveBeenCalled();
     }
   );
 
-  it("rejects email verification when no active verification code exists", async () => {
+  it("performs a dummy comparison when no active verification code exists", async () => {
     findUserByEmail.mockResolvedValue(
       createUser({
         accountStatus: ACCOUNT_STATUSES.PENDING_VERIFICATION,
@@ -887,19 +944,25 @@ describe("verifyEmail()", () => {
 
     await expectAppError(
       verifyEmail({
-        email: "cook@example.com",
-        code: "123456",
+        email: EMAIL,
+        code: CODE,
       }),
       ERROR_CODES.VERIFICATION_CODE_NOT_FOUND,
       400
     );
 
-    expect(bcryptCompare).not.toHaveBeenCalled();
+    expectVerificationLookups();
+
+    expectSingleVerificationComparison(CODE, {
+      useDummyHash: true,
+    });
+
     expect(consumeVerificationCode).not.toHaveBeenCalled();
     expect(verifyUserEmail).not.toHaveBeenCalled();
+    expect(withTransaction).not.toHaveBeenCalled();
   });
 
-  it("rejects an invalid generation ID before comparing the verification code", async () => {
+  it("performs a dummy comparison when the generation ID is invalid", async () => {
     findUserByEmail.mockResolvedValue(
       createUser({
         accountStatus: ACCOUNT_STATUSES.PENDING_VERIFICATION,
@@ -916,13 +979,18 @@ describe("verifyEmail()", () => {
 
     await expectAppError(
       verifyEmail({
-        email: "cook@example.com",
-        code: "123456",
+        email: EMAIL,
+        code: CODE,
       }),
       ERROR_CODES.INVALID_VERIFICATION_CODE
     );
 
-    expect(bcryptCompare).not.toHaveBeenCalled();
+    expectVerificationLookups();
+
+    expectSingleVerificationComparison(CODE, {
+      useDummyHash: true,
+    });
+
     expect(consumeVerificationCode).not.toHaveBeenCalled();
     expect(verifyUserEmail).not.toHaveBeenCalled();
     expect(withTransaction).not.toHaveBeenCalled();
@@ -950,7 +1018,7 @@ describe("verifyEmail()", () => {
       code: null,
     },
   ])(
-    "rejects $description before bcrypt comparison or code consumption",
+    "performs one comparison with a safe candidate for $description",
     async ({ code }) => {
       findUserByEmail.mockResolvedValue(
         createUser({
@@ -967,14 +1035,17 @@ describe("verifyEmail()", () => {
 
       await expectAppError(
         verifyEmail({
-          email: "cook@example.com",
+          email: EMAIL,
           code,
         }),
         ERROR_CODES.INVALID_VERIFICATION_CODE,
         400
       );
 
-      expect(bcryptCompare).not.toHaveBeenCalled();
+      expectVerificationLookups();
+
+      expectSingleVerificationComparison("000000");
+
       expect(consumeVerificationCode).not.toHaveBeenCalled();
       expect(verifyUserEmail).not.toHaveBeenCalled();
     }
@@ -998,20 +1069,19 @@ describe("verifyEmail()", () => {
 
     await expectAppError(
       verifyEmail({
-        email: "cook@example.com",
-        code: "123456",
+        email: EMAIL,
+        code: CODE,
       }),
       ERROR_CODES.INVALID_VERIFICATION_CODE,
       400
     );
 
-    expect(bcryptCompare).toHaveBeenCalledWith(
-      "123456",
-      "stored-verification-code-hash"
-    );
+    expectVerificationLookups();
+    expectSingleVerificationComparison(CODE);
 
     expect(consumeVerificationCode).not.toHaveBeenCalled();
     expect(verifyUserEmail).not.toHaveBeenCalled();
+    expect(withTransaction).not.toHaveBeenCalled();
   });
 
   it("compares and consumes a valid code, then verifies the user email", async () => {
@@ -1027,21 +1097,19 @@ describe("verifyEmail()", () => {
     verifyUserEmail.mockResolvedValue(verifiedUser);
 
     const result = await verifyEmail({
-      email: "cook@example.com",
-      code: "123456",
+      email: EMAIL,
+      code: CODE,
     });
 
-    expect(bcryptCompare).toHaveBeenCalledWith(
-      "123456",
-      "stored-verification-code-hash"
-    );
+    expectVerificationLookups();
+    expectSingleVerificationComparison(CODE);
 
     expect(consumeVerificationCode).toHaveBeenCalledWith(
       expect.objectContaining({
         verificationCodeId: TEST_VERIFICATION_CODE_ID,
-        email: "cook@example.com",
+        email: EMAIL,
         purpose: VERIFICATION_CODE_PURPOSES.EMAIL_VERIFICATION,
-        codeHash: "stored-verification-code-hash",
+        codeHash: VERIFICATION_CODE_HASH,
         generationId: TEST_GENERATION_ID,
         session: TEST_SESSION,
       })
@@ -1051,17 +1119,16 @@ describe("verifyEmail()", () => {
     expect(verifyUserEmail).toHaveBeenCalledWith(TEST_USER_ID, TEST_SESSION);
 
     expect(consumeVerificationCode).toHaveBeenCalledOnce();
+
     expect(consumeVerificationCode.mock.invocationCallOrder[0]).toBeLessThan(
       verifyUserEmail.mock.invocationCallOrder[0]
     );
 
-    expect(findActiveVerificationCode).toHaveBeenCalledOnce();
-    expect(bcryptCompare).toHaveBeenCalledOnce();
     expect(withTransaction).toHaveBeenCalledOnce();
 
     expect(result).toMatchObject({
       id: TEST_USER_ID,
-      email: "cook@example.com",
+      email: EMAIL,
       emailVerified: true,
     });
 
@@ -1087,15 +1154,19 @@ describe("verifyEmail()", () => {
 
     await expectAppError(
       verifyEmail({
-        email: "cook@example.com",
-        code: "123456",
+        email: EMAIL,
+        code: CODE,
       }),
       ERROR_CODES.EMAIL_ALREADY_VERIFIED,
       409
     );
 
+    expectVerificationLookups();
+    expectSingleVerificationComparison(CODE);
+
     expect(consumeVerificationCode).toHaveBeenCalledOnce();
     expect(verifyUserEmail).toHaveBeenCalledOnce();
+    expect(withTransaction).toHaveBeenCalledOnce();
   });
 
   it("rejects email verification when the verification code cannot be consumed", async () => {
@@ -1111,14 +1182,18 @@ describe("verifyEmail()", () => {
 
     await expectAppError(
       verifyEmail({
-        email: "cook@example.com",
-        code: "123456",
+        email: EMAIL,
+        code: CODE,
       }),
       ERROR_CODES.INVALID_VERIFICATION_CODE
     );
 
+    expectVerificationLookups();
+    expectSingleVerificationComparison(CODE);
+
     expect(consumeVerificationCode).toHaveBeenCalledOnce();
     expect(verifyUserEmail).not.toHaveBeenCalled();
+    expect(withTransaction).toHaveBeenCalledOnce();
   });
 });
 
