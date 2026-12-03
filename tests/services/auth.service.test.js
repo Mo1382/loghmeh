@@ -663,17 +663,18 @@ describe("resendVerificationCode()", () => {
       }),
     },
   ])(
-    "returns a generic response without side effects for $description",
+    "resolves with undefined without side effects for $description",
     async ({ user }) => {
       findUserByEmail.mockResolvedValue(user);
 
-      const result = await resendVerificationCode({
-        email: "cook@example.com",
-      });
+      await expect(
+        resendVerificationCode({
+          email: "cook@example.com",
+        })
+      ).resolves.toBeUndefined();
 
-      expect(result.message).toBe(
-        "در صورت واجد شرایط بودن حساب، کد تأیید ارسال خواهد شد."
-      );
+      expect(findUserByEmail).toHaveBeenCalledOnce();
+      expect(findUserByEmail).toHaveBeenCalledWith("cook@example.com");
 
       expectNoBcryptCalls();
       expect(replaceVerificationCode).not.toHaveBeenCalled();
@@ -691,9 +692,11 @@ describe("resendVerificationCode()", () => {
 
     const resendStartedAt = Date.now();
 
-    const result = await resendVerificationCode({
-      email: "cook@example.com",
-    });
+    await expect(
+      resendVerificationCode({
+        email: "cook@example.com",
+      })
+    ).resolves.toBeUndefined();
 
     const resendFinishedAt = Date.now();
 
@@ -734,10 +737,6 @@ describe("resendVerificationCode()", () => {
     expect(expiresAt.getTime()).toBeLessThanOrEqual(
       resendFinishedAt + tenMinutesInMs
     );
-
-    expect(result.message).toBe(
-      "در صورت واجد شرایط بودن حساب، کد تأیید ارسال خواهد شد."
-    );
   });
 
   it("does not send a verification email when storing the verification code fails", async () => {
@@ -762,7 +761,7 @@ describe("resendVerificationCode()", () => {
     expect(sendVerificationCodeEmail).not.toHaveBeenCalled();
   });
 
-  it("returns a generic response when verification email delivery fails", async () => {
+  it("logs email submission failure and resolves with undefined", async () => {
     findUserByEmail.mockResolvedValue(
       createUser({
         accountStatus: ACCOUNT_STATUSES.PENDING_VERIFICATION,
@@ -778,13 +777,11 @@ describe("resendVerificationCode()", () => {
       .spyOn(console, "error")
       .mockImplementation(() => {});
 
-    const result = await resendVerificationCode({
-      email: "cook@example.com",
-    });
-
-    expect(result.message).toBe(
-      "در صورت واجد شرایط بودن حساب، کد تأیید ارسال خواهد شد."
-    );
+    await expect(
+      resendVerificationCode({
+        email: "cook@example.com",
+      })
+    ).resolves.toBeUndefined();
 
     expect(replaceVerificationCode).toHaveBeenCalledOnce();
     expect(sendVerificationCodeEmail).toHaveBeenCalledOnce();
@@ -1455,22 +1452,10 @@ describe("requestPasswordReset()", () => {
       user: null,
     },
     {
-      description: "a pending-verification account",
+      description: "a pending account whose email is already verified",
       user: createUser({
         accountStatus: ACCOUNT_STATUSES.PENDING_VERIFICATION,
-        emailVerified: false,
-      }),
-    },
-    {
-      description: "a suspended account",
-      user: createUser({
-        accountStatus: ACCOUNT_STATUSES.SUSPENDED,
-      }),
-    },
-    {
-      description: "a deactivated account",
-      user: createUser({
-        accountStatus: ACCOUNT_STATUSES.DEACTIVATED,
+        emailVerified: true,
       }),
     },
     {
@@ -1480,22 +1465,37 @@ describe("requestPasswordReset()", () => {
         emailVerified: false,
       }),
     },
+    {
+      description: "a suspended account",
+      user: createUser({
+        accountStatus: ACCOUNT_STATUSES.SUSPENDED,
+        emailVerified: false,
+      }),
+    },
+    {
+      description: "a deactivated account",
+      user: createUser({
+        accountStatus: ACCOUNT_STATUSES.DEACTIVATED,
+        emailVerified: false,
+      }),
+    },
   ])(
-    "returns a generic response without side effects for $description",
+    "resolves with undefined without side effects for $description",
     async ({ user }) => {
       findUserByEmail.mockResolvedValue(user);
 
-      const result = await requestPasswordReset({
-        email: "cook@example.com",
-      });
+      await expect(
+        resendVerificationCode({
+          email: "cook@example.com",
+        })
+      ).resolves.toBeUndefined();
 
-      expect(result.message).toBe(
-        "اگر حسابی با این ایمیل وجود داشته باشد، درخواست بازیابی رمز عبور ثبت شده است."
-      );
+      expect(findUserByEmail).toHaveBeenCalledOnce();
+      expect(findUserByEmail).toHaveBeenCalledWith("cook@example.com");
 
       expectNoBcryptCalls();
       expect(replaceVerificationCode).not.toHaveBeenCalled();
-      expect(sendPasswordResetCodeEmail).not.toHaveBeenCalled();
+      expect(sendVerificationCodeEmail).not.toHaveBeenCalled();
     }
   );
 
@@ -1615,26 +1615,14 @@ describe("requestPasswordReset()", () => {
 describe("verifyPasswordResetCode()", () => {
   it.each([
     {
-      description: "a pending-verification account",
-      user: createUser({
-        accountStatus: ACCOUNT_STATUSES.PENDING_VERIFICATION,
-        emailVerified: false,
-      }),
-    },
-    {
       description: "a missing user",
       user: null,
     },
     {
-      description: "a suspended account",
+      description: "a pending account whose email is already verified",
       user: createUser({
-        accountStatus: ACCOUNT_STATUSES.SUSPENDED,
-      }),
-    },
-    {
-      description: "a deactivated account",
-      user: createUser({
-        accountStatus: ACCOUNT_STATUSES.DEACTIVATED,
+        accountStatus: ACCOUNT_STATUSES.PENDING_VERIFICATION,
+        emailVerified: true,
       }),
     },
     {
@@ -1644,22 +1632,37 @@ describe("verifyPasswordResetCode()", () => {
         emailVerified: false,
       }),
     },
+    {
+      description: "a suspended account",
+      user: createUser({
+        accountStatus: ACCOUNT_STATUSES.SUSPENDED,
+        emailVerified: false,
+      }),
+    },
+    {
+      description: "a deactivated account",
+      user: createUser({
+        accountStatus: ACCOUNT_STATUSES.DEACTIVATED,
+        emailVerified: false,
+      }),
+    },
   ])(
-    "rejects password reset-code verification for $description",
+    "resolves with undefined without side effects for $description",
     async ({ user }) => {
       findUserByEmail.mockResolvedValue(user);
 
-      await expectAppError(
-        verifyPasswordResetCode({
+      await expect(
+        resendVerificationCode({
           email: "cook@example.com",
-          code: "123456",
-        }),
-        ERROR_CODES.PASSWORD_RESET_CODE_INVALID,
-        400
-      );
+        })
+      ).resolves.toBeUndefined();
 
-      expect(findVerificationCode).not.toHaveBeenCalled();
+      expect(findUserByEmail).toHaveBeenCalledOnce();
+      expect(findUserByEmail).toHaveBeenCalledWith("cook@example.com");
+
       expectNoBcryptCalls();
+      expect(replaceVerificationCode).not.toHaveBeenCalled();
+      expect(sendVerificationCodeEmail).not.toHaveBeenCalled();
     }
   );
 

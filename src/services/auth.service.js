@@ -561,6 +561,10 @@ export async function registerUser({ username, email, password, title }) {
 /**
  * Replace and resend the email-verification code for an eligible pending
  * account.
+ *
+ * Resolves without a value regardless of account eligibility.
+ *
+ * @returns {Promise<void>}
  */
 export async function resendVerificationCode({ email }) {
   const user = await findUserByEmail(email);
@@ -570,9 +574,7 @@ export async function resendVerificationCode({ email }) {
     user.emailVerified === true ||
     user.accountStatus !== ACCOUNT_STATUSES.PENDING_VERIFICATION
   ) {
-    return {
-      message: "در صورت واجد شرایط بودن حساب، کد تأیید ارسال خواهد شد.",
-    };
+    return;
   }
 
   const verificationCode = generateVerificationCode();
@@ -597,10 +599,6 @@ export async function resendVerificationCode({ email }) {
   } catch (error) {
     logEmailSubmissionFailure("Verification email resend", user, error);
   }
-
-  return {
-    message: "در صورت واجد شرایط بودن حساب، کد تأیید ارسال خواهد شد.",
-  };
 }
 
 /**

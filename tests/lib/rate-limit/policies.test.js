@@ -66,6 +66,24 @@ const POLICY_CASES = [
     window: "10 m",
   },
   {
+    exportName: "resendVerificationCodeIpLimiter",
+    name: "auth:resend-verification-code:ip",
+    requests: 3,
+    window: "10 m",
+  },
+  {
+    exportName: "resendVerificationCodeEmailLimiter",
+    name: "auth:resend-verification-code:email",
+    requests: 3,
+    window: "10 m",
+  },
+  {
+    exportName: "resendVerificationCodeEmailCooldownLimiter",
+    name: "auth:resend-verification-code:email-cooldown",
+    requests: 1,
+    window: "2 m",
+  },
+  {
     exportName: "forgotPasswordIpLimiter",
     name: "auth:forgot-password:ip",
     requests: 3,

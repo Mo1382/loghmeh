@@ -59,6 +59,24 @@ export const verifyEmailEmailLimiter = createLimiter({
   window: "10 m",
 });
 
+export const resendVerificationCodeIpLimiter = createLimiter({
+  name: "auth:resend-verification-code:ip",
+  requests: 3,
+  window: "10 m",
+});
+
+export const resendVerificationCodeEmailLimiter = createLimiter({
+  name: "auth:resend-verification-code:email",
+  requests: 3,
+  window: "10 m",
+});
+
+export const resendVerificationCodeEmailCooldownLimiter = createLimiter({
+  name: "auth:resend-verification-code:email-cooldown",
+  requests: 1,
+  window: "2 m",
+});
+
 export const forgotPasswordIpLimiter = createLimiter({
   name: "auth:forgot-password:ip",
   requests: 3,
