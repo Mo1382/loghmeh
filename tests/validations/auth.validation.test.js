@@ -7,7 +7,7 @@ import {
   registerUserSchema,
   resetPasswordSchema,
   verificationCodeSchema,
-  verifyEmailSchema,
+  emailAndVerificationCodeSchema,
 } from "@/validations/auth.validation";
 
 import { USER_TITLES } from "@/constants/enums";
@@ -977,7 +977,7 @@ describe("verificationCodeSchema", () => {
 
 /**
  * ============================================================================
- * verifyEmailSchema
+ * emailAndVerificationCodeSchema
  * ============================================================================
  *
  * Covers:
@@ -989,14 +989,14 @@ describe("verificationCodeSchema", () => {
  * - Strict object behavior
  */
 
-describe("verifyEmailSchema", () => {
+describe("emailAndVerificationCodeSchema", () => {
   const validInput = {
     email: "test@example.com",
     code: "123456",
   };
 
   test("accepts a valid email-verification payload", () => {
-    expectValid(verifyEmailSchema, validInput);
+    expectValid(emailAndVerificationCodeSchema, validInput);
   });
 
   test.each(["email", "code"])(
@@ -1006,14 +1006,14 @@ describe("verifyEmailSchema", () => {
 
       delete data[field];
 
-      const result = expectInvalid(verifyEmailSchema, data);
+      const result = expectInvalid(emailAndVerificationCodeSchema, data);
 
       expect(hasIssueAtPath(result, [field])).toBe(true);
     }
   );
 
   test("trims and lowercases email", () => {
-    const result = expectValid(verifyEmailSchema, {
+    const result = expectValid(emailAndVerificationCodeSchema, {
       ...validInput,
       email: "  TEST@Example.COM  ",
     });
@@ -1022,7 +1022,7 @@ describe("verifyEmailSchema", () => {
   });
 
   test("normalizes Persian verification-code digits", () => {
-    const result = expectValid(verifyEmailSchema, {
+    const result = expectValid(emailAndVerificationCodeSchema, {
       ...validInput,
       code: "۱۲۳۴۵۶",
     });
@@ -1031,7 +1031,7 @@ describe("verifyEmailSchema", () => {
   });
 
   test("normalizes Arabic-Indic verification-code digits", () => {
-    const result = expectValid(verifyEmailSchema, {
+    const result = expectValid(emailAndVerificationCodeSchema, {
       ...validInput,
       code: "١٢٣٤٥٦",
     });
@@ -1040,7 +1040,7 @@ describe("verifyEmailSchema", () => {
   });
 
   test("trims email and verification code", () => {
-    const result = expectValid(verifyEmailSchema, {
+    const result = expectValid(emailAndVerificationCodeSchema, {
       email: "  TEST@Example.COM  ",
       code: " ۱۲۳۴۵۶ ",
     });
@@ -1052,7 +1052,7 @@ describe("verifyEmailSchema", () => {
   });
 
   test("rejects an invalid email", () => {
-    const result = expectInvalid(verifyEmailSchema, {
+    const result = expectInvalid(emailAndVerificationCodeSchema, {
       ...validInput,
       email: "invalid-email",
     });
@@ -1063,7 +1063,7 @@ describe("verifyEmailSchema", () => {
   test.each(["12345", "1234567", "12345a", "abcdef", "12 3456", ""])(
     "rejects an invalid verification code: %s",
     (code) => {
-      const result = expectInvalid(verifyEmailSchema, {
+      const result = expectInvalid(emailAndVerificationCodeSchema, {
         ...validInput,
         code,
       });
@@ -1073,7 +1073,7 @@ describe("verifyEmailSchema", () => {
   );
 
   test("rejects a non-string verification code", () => {
-    const result = expectInvalid(verifyEmailSchema, {
+    const result = expectInvalid(emailAndVerificationCodeSchema, {
       ...validInput,
       code: 123456,
     });
@@ -1082,7 +1082,7 @@ describe("verifyEmailSchema", () => {
   });
 
   test("rejects unknown fields", () => {
-    const result = expectInvalid(verifyEmailSchema, {
+    const result = expectInvalid(emailAndVerificationCodeSchema, {
       ...validInput,
       unexpectedField: true,
     });

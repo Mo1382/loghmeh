@@ -18,7 +18,7 @@ import { createActionErrorResponse } from "@/lib/actions/action-response";
 
 import { verifyEmail as verifyEmailService } from "@/services/auth.service";
 
-import { verifyEmailSchema } from "@/validations/auth.validation";
+import { emailAndVerificationCodeSchema } from "@/validations/auth.validation";
 
 import { connectDB } from "@/lib/db";
 
@@ -132,7 +132,7 @@ export async function verifyEmailAction(formData) {
     const input = extractVerifyEmailInput(formData);
 
     // Validate and normalize the submitted fields.
-    const parsedInput = verifyEmailSchema.safeParse(input);
+    const parsedInput = emailAndVerificationCodeSchema.safeParse(input);
 
     if (!parsedInput.success) {
       throw parsedInput.error;

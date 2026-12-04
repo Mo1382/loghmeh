@@ -32,6 +32,7 @@ import {
   ACCOUNT_STATUSES,
   VERIFICATION_CODE_PURPOSES,
 } from "@/constants/enums";
+import { PASSWORD_RESET_TOKEN_TTL_MS } from "@/constants/auth";
 import { ERROR_CODES } from "@/constants/error-codes";
 
 import { requireActiveAuthenticatedUser } from "@/lib/auth/guards";
@@ -55,9 +56,6 @@ import { normalizeUsername } from "@/lib/normalization/normalizeUsername";
 
 /** Lifetime of email-verification and password-reset codes, in milliseconds. */
 const VERIFICATION_CODE_TTL_MS = 10 * 60 * 1000;
-
-/** Lifetime of a signed password-reset token after successful code verification. */
-const PASSWORD_RESET_TOKEN_TTL_MS = 10 * 60 * 1000;
 
 // Precomputed bcrypt hash used for the dummy comparison when a login user is not found.
 // Generated once with the command below.

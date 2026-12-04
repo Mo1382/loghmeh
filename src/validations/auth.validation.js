@@ -114,7 +114,7 @@ export const verificationCodeSchema = z
   })
   .strict();
 
-export const verifyEmailSchema = z
+export const emailAndVerificationCodeSchema = z
   .object({
     email: emailSchema,
     code: verificationCodeSchema.shape.code,
