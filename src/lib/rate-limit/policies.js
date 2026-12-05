@@ -77,6 +77,12 @@ export const resendVerificationCodeEmailCooldownLimiter = createLimiter({
   window: "2 m",
 });
 
+export const forgotPasswordEmailCooldownLimiter = createLimiter({
+  name: "auth:forgot-password:email-cooldown",
+  requests: 1,
+  window: "2 m",
+});
+
 export const forgotPasswordIpLimiter = createLimiter({
   name: "auth:forgot-password:ip",
   requests: 3,

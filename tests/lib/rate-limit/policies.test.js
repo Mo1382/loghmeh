@@ -96,6 +96,12 @@ const POLICY_CASES = [
     window: "10 m",
   },
   {
+    exportName: "forgotPasswordEmailCooldownLimiter",
+    name: "auth:forgot-password:email-cooldown",
+    requests: 1,
+    window: "2 m",
+  },
+  {
     exportName: "verifyPasswordResetLimiter",
     name: "auth:verify-password-reset",
     requests: 5,
