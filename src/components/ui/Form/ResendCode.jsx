@@ -2,7 +2,15 @@
 
 import { useEffect, useState } from "react";
 
+import { ERROR_CODES } from "@/constants/error-codes";
+
 import ResendCodeButton from "@/components/ui/Buttons/ResendCodeButton";
+
+/*
+ * ============================================================================
+ * Constants
+ * ============================================================================
+ */
 
 // Fallback cooldown used when no value is provided by the parent.
 const DEFAULT_RESEND_DELAY_SECONDS = 120;
@@ -13,12 +21,39 @@ const timerClassName =
 const resendRowClassName =
   "flex w-fit items-center gap-x-[7px] text-right text-12 md:gap-x-[8px] md:text-14 lg:gap-x-[10px] lg:text-16";
 
+/*
+ * ============================================================================
+ * Helpers
+ * ============================================================================
+ */
+
 function formatTime(totalSeconds) {
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;
 
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 }
+
+/**
+ * Extract a valid retry interval from a rate-limit error.
+ */
+function getRetryAfterSeconds(error) {
+  if (
+    error?.code !== ERROR_CODES.RATE_LIMIT_EXCEEDED ||
+    !Number.isSafeInteger(error.retryAfter) ||
+    error.retryAfter <= 0
+  ) {
+    return null;
+  }
+
+  return error.retryAfter;
+}
+
+/*
+ * ============================================================================
+ * ResendCode
+ * ============================================================================
+ */
 
 export default function ResendCode({
   onResend,
@@ -47,7 +82,12 @@ export default function ResendCode({
   const canResend =
     !isCountingDown && !isLoading && typeof onResend === "function";
 
-  // Countdown timer
+  /*
+   * --------------------------------------------------------------------------
+   * Countdown
+   * --------------------------------------------------------------------------
+   */
+
   useEffect(() => {
     if (!isCountingDown) return;
 
@@ -58,7 +98,38 @@ export default function ResendCode({
     return () => window.clearInterval(intervalId);
   }, [isCountingDown]);
 
-  // Handle resend request
+  /**
+   * Start or restart the countdown using the supplied duration.
+   */
+  function startCountdown(seconds) {
+    const now = Date.now();
+
+    setCurrentTime(now);
+    setDeadline(now + seconds * 1000);
+  }
+
+  /**
+   * Handle an unsuccessful resend request.
+   *
+   * Rate-limit errors restart the countdown using the server-provided
+   * retryAfter value. Other errors leave the countdown unchanged.
+   */
+  function handleResendFailure(error) {
+    const retryAfter = getRetryAfterSeconds(error);
+
+    if (retryAfter !== null) {
+      startCountdown(retryAfter);
+    }
+
+    onError?.(error);
+  }
+
+  /*
+   * --------------------------------------------------------------------------
+   * Resend Request
+   * --------------------------------------------------------------------------
+   */
+
   async function handleResend() {
     if (!canResend) return;
 
@@ -67,27 +138,27 @@ export default function ResendCode({
     try {
       let result;
 
-      // Execute resend request
+      // Execute the resend request.
       try {
         result = await onResend();
       } catch (requestError) {
-        onError?.(requestError);
+        handleResendFailure(requestError);
         return;
       }
 
-      // Handle unsuccessful response
+      // Check the request result.
       const isSuccessful = result === true || result?.success === true;
 
       if (!isSuccessful) {
-        onError?.(result?.error ?? new Error("Resend request failed."));
+        handleResendFailure(
+          result?.error ?? new Error("Resend request failed.")
+        );
+
         return;
       }
 
-      // Restart countdown after successful request
-      const now = Date.now();
-
-      setCurrentTime(now);
-      setDeadline(now + cooldownSeconds * 1000);
+      // Restart the countdown after a successful request.
+      startCountdown(cooldownSeconds);
     } finally {
       setIsLoading(false);
     }
@@ -95,9 +166,16 @@ export default function ResendCode({
 
   const timer = formatTime(secondsRemaining);
 
+  /*
+   * --------------------------------------------------------------------------
+   * Render
+   * --------------------------------------------------------------------------
+   */
+
   return (
     <div dir="rtl" className={resendRowClassName}>
-      {/* Resend button and colon */}
+      {/* Resend Button and Colon */}
+
       <div className="flex items-center gap-x-1">
         <ResendCodeButton
           onClick={handleResend}
@@ -110,7 +188,8 @@ export default function ResendCode({
         </span>
       </div>
 
-      {/* Countdown timer */}
+      {/* Countdown Timer */}
+
       <span
         dir="ltr"
         role="timer"

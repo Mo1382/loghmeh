@@ -6,7 +6,10 @@ import { checkRateLimit } from "@/lib/rate-limit/rate-limit";
 
 import { redirect, RedirectType } from "next/navigation";
 
-import { createActionErrorResponse } from "@/lib/actions/action-response";
+import {
+  createActionErrorResponse,
+  createActionSuccessResponse,
+} from "@/lib/actions/action-response";
 
 import { registerUser } from "@/services/auth.service";
 
@@ -66,15 +69,13 @@ function extractRegisterInput(formData) {
  *
  * A failed email submission does not undo a successfully created account.
  *
- * On successful account creation, redirects to the email-verification
- * page with the email address and email-submission status.
+ /**
+ * On successful account creation, returns the email address and
+ * verification-email submission status.
  *
  * Returns a standardized Action error response when registration fails.
  */
 export async function registerAction(formData) {
-  let email;
-  let verificationEmailSubmissionAccepted;
-
   try {
     const clientIp = await getClientIpAddress();
 
@@ -96,21 +97,18 @@ export async function registerAction(formData) {
 
     const result = await registerUser(parsedInput.data);
 
-    email = result.user.email;
+    const email = result.user.email;
 
-    verificationEmailSubmissionAccepted =
+    const verificationEmailSubmissionAccepted =
       result.verificationEmailSubmissionAccepted;
+
+    return createActionSuccessResponse({
+      email,
+      emailSubmission: verificationEmailSubmissionAccepted
+        ? "accepted"
+        : "failed",
+    });
   } catch (error) {
     return createActionErrorResponse(error);
   }
-
-  const query = new URLSearchParams({
-    email,
-    emailSubmission: verificationEmailSubmissionAccepted
-      ? "accepted"
-      : "failed",
-  });
-
-  // Redirect only after successful account creation.
-  redirect(`/verify-email?${query.toString()}`, RedirectType.replace);
 }

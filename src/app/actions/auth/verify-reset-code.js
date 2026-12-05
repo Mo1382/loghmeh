@@ -139,10 +139,9 @@ export async function verifyResetCodeAction(formData) {
       resetToken,
       PASSWORD_RESET_TOKEN_COOKIE_OPTIONS
     );
+
+    return createActionSuccessResponse();
   } catch (error) {
     return createActionErrorResponse(error);
   }
-
-  // Redirect only after successful code verification and cookie creation.
-  redirect("/reset-password", RedirectType.replace);
 }

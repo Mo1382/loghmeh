@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import Link from "next/link";
 import { useForm } from "react-hook-form";
 
-import { ERROR_CODES } from "@/constants/error-codes";
+import { useRouter } from "next/navigation";
 
 import { loginAction } from "@/app/actions/auth/login";
 import { loginUserSchema } from "@/validations/auth.validation";
@@ -18,9 +18,22 @@ import { getFirstErrorMessage } from "@/utils/get-first-error-message";
 
 import { clearNonPersistentRootError } from "@/utils/clear-non-persistent-root-error";
 
+import { getServerActionErrorMessage } from "@/utils/get-server-action-error-message";
+
 const FORM_FIELDS = ["identifier", "password"];
 
+const DEFAULT_SUBMIT_ERROR_MESSAGE =
+  "ورود با مشکل مواجه شد. لطفاً دوباره تلاش کنید.";
+
+const NETWORK_ERROR_MESSAGE =
+  "ارتباط با سرور برقرار نشد. لطفاً دوباره تلاش کنید.";
+
+const INVALID_ACTION_RESPONSE_MESSAGE =
+  "پاسخ دریافتی از سرور معتبر نیست. لطفاً دوباره تلاش کنید.";
+
 export default function LoginForm() {
+  const router = useRouter();
+
   const {
     register,
     handleSubmit,
@@ -57,8 +70,35 @@ export default function LoginForm() {
     try {
       const response = await loginAction(formData);
 
+      // Handle successful login.
+      if (response?.success === true) {
+        router.replace("/");
+        return;
+      }
+
+      // Reject malformed Action responses.
+      if (
+        response?.success !== false ||
+        !response.error ||
+        typeof response.error !== "object" ||
+        Array.isArray(response.error)
+      ) {
+        setError("root.server", {
+          type: "server",
+          message: INVALID_ACTION_RESPONSE_MESSAGE,
+        });
+
+        return;
+      }
+
       const serverError = response.error;
-      const serverFieldErrors = serverError?.fieldErrors ?? {};
+
+      const serverFieldErrors =
+        serverError.fieldErrors &&
+        typeof serverError.fieldErrors === "object" &&
+        !Array.isArray(serverError.fieldErrors)
+          ? serverError.fieldErrors
+          : {};
 
       let hasFieldErrors = false;
 
@@ -76,35 +116,20 @@ export default function LoginForm() {
         }
       }
 
+      // Display general errors when no field error is available.
       if (!hasFieldErrors) {
-        const serverFormError = getFirstErrorMessage(serverError?.formErrors);
-
-        const baseMessage =
-          serverFormError ||
-          serverError?.message ||
-          "ورود با مشکل مواجه شد. لطفاً دوباره تلاش کنید.";
-
-        const retryAfter =
-          serverError?.code === ERROR_CODES.RATE_LIMIT_EXCEEDED &&
-          Number.isSafeInteger(serverError.retryAfter) &&
-          serverError.retryAfter > 0
-            ? serverError.retryAfter
-            : null;
-
-        const message =
-          retryAfter !== null
-            ? `لطفاً ${retryAfter.toLocaleString("fa-IR")} ثانیه دیگر تلاش کنید.`
-            : baseMessage;
-
         setError("root.server", {
-          type: serverError?.code ?? "server",
-          message,
+          type: serverError.code ?? "server",
+          message: getServerActionErrorMessage(
+            serverError,
+            DEFAULT_SUBMIT_ERROR_MESSAGE
+          ),
         });
       }
     } catch {
       setError("root.server", {
         type: "server",
-        message: "ارتباط با سرور برقرار نشد. لطفاً دوباره تلاش کنید.",
+        message: NETWORK_ERROR_MESSAGE,
       });
     }
   }

@@ -14,7 +14,10 @@ import {
 
 import { checkRateLimit } from "@/lib/rate-limit/rate-limit";
 
-import { createActionErrorResponse } from "@/lib/actions/action-response";
+import {
+  createActionErrorResponse,
+  createActionSuccessResponse,
+} from "@/lib/actions/action-response";
 
 import { verifyEmail as verifyEmailService } from "@/services/auth.service";
 
@@ -151,10 +154,9 @@ export async function verifyEmailAction(formData) {
 
     // Verify the code and consume it atomically through the service.
     await verifyEmailService(parsedInput.data);
+
+    return createActionSuccessResponse();
   } catch (error) {
     return createVerifyEmailErrorResponse(error);
   }
-
-  // Redirect only after successful email verification.
-  redirect("/login", RedirectType.replace);
 }

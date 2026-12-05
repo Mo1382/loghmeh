@@ -1,7 +1,5 @@
 "use server";
 
-import { redirect, RedirectType } from "next/navigation";
-
 import {
   createIpIdentifier,
   createLoginIdentifier,
@@ -11,7 +9,10 @@ import {
   loginIpLimiter,
 } from "@/lib/rate-limit/policies";
 import { checkRateLimit } from "@/lib/rate-limit/rate-limit";
-import { createActionErrorResponse } from "@/lib/actions/action-response";
+import {
+  createActionErrorResponse,
+  createActionSuccessResponse,
+} from "@/lib/actions/action-response";
 import {
   createSessionForUser,
   revokeSessionByToken,
@@ -78,7 +79,7 @@ async function setCookieOrRevokeSession(token, session) {
  * browser Cookie.
  *
  * Returns a standardized Action error response when the login flow fails.
- * On successful authentication, redirects to the home page.
+ * Returns a standardized Action success response after successful login.
  */
 export async function loginAction(formData) {
   try {
@@ -109,10 +110,9 @@ export async function loginAction(formData) {
     const { token, session } = await createSessionForUser(sessionContext);
 
     await setCookieOrRevokeSession(token, session);
+
+    return createActionSuccessResponse();
   } catch (error) {
     return createActionErrorResponse(error);
   }
-
-  // Redirect only after successful authentication.
-  redirect("/", RedirectType.replace);
 }
