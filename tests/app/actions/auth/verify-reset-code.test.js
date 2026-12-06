@@ -36,9 +36,6 @@ const mocks = vi.hoisted(() => ({
   cookieStore: {
     set: vi.fn(),
   },
-
-  redirect: vi.fn(),
-  redirectSignal: new Error("Mocked Next.js redirect"),
 }));
 
 /*
@@ -76,13 +73,6 @@ vi.mock("next/headers", () => ({
   cookies: mocks.cookies,
 }));
 
-vi.mock("next/navigation", () => ({
-  redirect: mocks.redirect,
-  RedirectType: {
-    replace: "replace",
-  },
-}));
-
 import { verifyResetCodeAction } from "@/app/actions/auth/verify-reset-code";
 
 /*
@@ -107,9 +97,6 @@ const IP_RATE_LIMIT_IDENTIFIER =
 
 const EMAIL_RATE_LIMIT_IDENTIFIER =
   "mock-verify-password-reset-email-rate-limit-identifier";
-
-const REDIRECT_PATH = "/reset-password";
-const REDIRECT_TYPE = "replace";
 
 const RATE_LIMIT_UNAVAILABLE_MESSAGE =
   "در حال حاضر امکان بررسی محدودیت درخواست‌ها وجود ندارد. لطفاً کمی بعد دوباره تلاش کنید.";
@@ -149,36 +136,33 @@ function createValidFormData({
 }
 
 /**
- * Simulate the Next.js redirect control flow.
- *
- * The real redirect() throws a framework-managed control-flow error.
+ * Validate a successful password-reset verification Action response.
  */
-async function expectResetPasswordRedirect(formData = createValidFormData()) {
-  await expect(verifyResetCodeAction(formData)).rejects.toBe(
-    mocks.redirectSignal
-  );
+async function expectResetCodeSuccess(formData = createValidFormData()) {
+  const response = await verifyResetCodeAction(formData);
 
-  expect(mocks.redirect).toHaveBeenCalledTimes(1);
+  expect(response).toEqual({
+    success: true,
+    data: null,
+    message: null,
+  });
 
-  expect(mocks.redirect).toHaveBeenCalledWith(REDIRECT_PATH, REDIRECT_TYPE);
+  return response;
 }
 
 /**
  * Validate a failed Action response.
- *
- * A failed verification must never trigger navigation.
  */
 function expectErrorResponse(response, code) {
   expect(response).toMatchObject({
     success: false,
     error: {
       code,
+      message: expect.any(String),
       fieldErrors: expect.any(Object),
       formErrors: expect.any(Array),
     },
   });
-
-  expect(mocks.redirect).not.toHaveBeenCalled();
 }
 
 /**
@@ -364,11 +348,6 @@ beforeEach(() => {
 
   // Cookie access succeeds by default.
   mocks.cookies.mockResolvedValue(mocks.cookieStore);
-
-  // Simulate the Next.js redirect control-flow error.
-  mocks.redirect.mockImplementation(() => {
-    throw mocks.redirectSignal;
-  });
 });
 
 afterEach(() => {
@@ -384,7 +363,7 @@ afterEach(() => {
 
 describe("Client IP dependency", () => {
   it("retrieves and uses the client IP for IP-based rate limiting", async () => {
-    await expectResetPasswordRedirect();
+    await expectResetCodeSuccess();
 
     expect(mocks.getClientIpAddress).toHaveBeenCalledTimes(1);
 
@@ -662,7 +641,7 @@ describe("FormData extraction and validation", () => {
     formData.set("isAdmin", "true");
     formData.set("unexpectedField", "unexpected-value");
 
-    await expectResetPasswordRedirect(formData);
+    await expectResetCodeSuccess(formData);
 
     expect(mocks.verifyPasswordResetCodeService).toHaveBeenCalledWith({
       email: EMAIL,
@@ -679,7 +658,7 @@ describe("FormData extraction and validation", () => {
 
 describe("Rate limiting", () => {
   it("checks IP and email limits in the expected order", async () => {
-    await expectResetPasswordRedirect();
+    await expectResetCodeSuccess();
 
     expect(mocks.checkRateLimit).toHaveBeenCalledTimes(2);
 
@@ -704,7 +683,7 @@ describe("Rate limiting", () => {
       email: SUBMITTED_EMAIL,
     });
 
-    await expectResetPasswordRedirect(formData);
+    await expectResetCodeSuccess(formData);
 
     expect(mocks.createEmailIdentifier).toHaveBeenCalledTimes(1);
 
@@ -736,7 +715,7 @@ describe("Rate limiting", () => {
         code: submittedCode,
       });
 
-      await expectResetPasswordRedirect(formData);
+      await expectResetCodeSuccess(formData);
 
       expect(mocks.createEmailIdentifier).toHaveBeenCalledWith(
         RATE_LIMIT_IDENTIFIER_PREFIX,
@@ -872,7 +851,7 @@ describe("Rate limiting", () => {
 
 describe("Database connection", () => {
   it("connects to the database only after both rate limits pass", async () => {
-    await expectResetPasswordRedirect();
+    await expectResetCodeSuccess();
 
     expect(mocks.checkRateLimit).toHaveBeenCalledTimes(2);
 
@@ -1027,7 +1006,7 @@ describe("Password reset verification service", () => {
 
 describe("Reset token cookie", () => {
   it("stores the reset token using the shared cookie configuration", async () => {
-    await expectResetPasswordRedirect();
+    await expectResetCodeSuccess();
 
     expect(mocks.cookies).toHaveBeenCalledTimes(1);
 
@@ -1054,7 +1033,7 @@ describe("Reset token cookie", () => {
   });
 
   it("stores the cookie only after the Service successfully issues a token", async () => {
-    await expectResetPasswordRedirect();
+    await expectResetCodeSuccess();
 
     expect(
       mocks.verifyPasswordResetCodeService.mock.invocationCallOrder[0]
@@ -1133,13 +1112,13 @@ describe("Reset token cookie", () => {
 
 /*
  * ============================================================================
- * Successful Password Reset Code Verification and Redirect
+ * Successful Password Reset Code Verification
  * ============================================================================
  */
 
-describe("Successful password reset code verification and redirect", () => {
-  it("stores the reset token before redirecting to the password-reset page", async () => {
-    await expectResetPasswordRedirect();
+describe("Successful password reset code verification", () => {
+  it("stores the reset token and returns a success response", async () => {
+    await expectResetCodeSuccess();
 
     expect(mocks.getClientIpAddress).toHaveBeenCalledTimes(1);
 
@@ -1179,7 +1158,6 @@ describe("Successful password reset code verification and redirect", () => {
       mocks.verifyPasswordResetCodeService.mock.invocationCallOrder[0],
       mocks.cookies.mock.invocationCallOrder[0],
       mocks.cookieStore.set.mock.invocationCallOrder[0],
-      mocks.redirect.mock.invocationCallOrder[0],
     ];
 
     expect(callOrder.every(Number.isInteger)).toBe(true);

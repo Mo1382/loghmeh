@@ -1,15 +1,13 @@
 "use server";
 
-import { redirect, RedirectType } from "next/navigation";
-
 import {
   createEmailIdentifier,
   createIpIdentifier,
 } from "@/lib/rate-limit/identifiers";
 
 import {
-  verifyEmailIpLimiter,
   verifyEmailEmailLimiter,
+  verifyEmailIpLimiter,
 } from "@/lib/rate-limit/policies";
 
 import { checkRateLimit } from "@/lib/rate-limit/rate-limit";
@@ -29,8 +27,8 @@ import { getClientIpAddress } from "@/lib/rate-limit/get-client-ip-address";
 
 import { getSingleFormDataValue } from "@/lib/form-data/get-single-form-data-value";
 
-import AppError from "@/lib/errors/AppError";
 import { ERROR_CODES } from "@/constants/error-codes";
+import AppError from "@/lib/errors/AppError";
 
 const EMAIL_VERIFICATION_FAILED_MESSAGE =
   "در حال حاضر امکان تأیید ایمیل با اطلاعات واردشده وجود ندارد. لطفاً اطلاعات را بررسی کرده و دوباره تلاش کنید.";
@@ -120,7 +118,8 @@ function extractVerifyEmailInput(formData) {
  * data, and delegates verification and code consumption to the service.
  *
  * Returns a standardized Action error response when verification fails.
- * Redirects to the login page after successful verification.
+ * Returns a standardized Action success response after successful
+ * email verification.
  */
 export async function verifyEmailAction(formData) {
   try {

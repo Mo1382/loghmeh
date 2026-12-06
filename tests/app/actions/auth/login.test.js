@@ -3,6 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ERROR_CODES } from "@/constants/error-codes";
 import AppError from "@/lib/errors/AppError";
 
+/*
+ * ============================================================================
+ * Module Mocks
+ * ============================================================================
+ */
+
 const mocks = vi.hoisted(() => ({
   getClientIpAddress: vi.fn(),
 
@@ -22,26 +28,10 @@ const mocks = vi.hoisted(() => ({
   revokeSessionByToken: vi.fn(),
 
   setSessionCookie: vi.fn(),
-
-  redirect: vi.fn(),
-  redirectSignal: new Error("Mocked Next.js redirect"),
 }));
-
-/*
- * ============================================================================
- * Module Mocks
- * ============================================================================
- */
 
 vi.mock("@/lib/rate-limit/get-client-ip-address", () => ({
   getClientIpAddress: mocks.getClientIpAddress,
-}));
-
-vi.mock("next/navigation", () => ({
-  redirect: mocks.redirect,
-  RedirectType: {
-    replace: "replace",
-  },
 }));
 
 vi.mock("@/lib/db", () => ({
@@ -90,9 +80,6 @@ const LOGIN_PASSWORD = "ValidPassword123";
 
 const SESSION_TOKEN = "test-session-token";
 
-const REDIRECT_PATH = "/";
-const REDIRECT_TYPE = "replace";
-
 const IP_RATE_LIMIT_IDENTIFIER = "mock-ip-rate-limit-identifier";
 const LOGIN_RATE_LIMIT_IDENTIFIER = "mock-login-rate-limit-identifier";
 
@@ -124,6 +111,9 @@ const mockSession = {
  * ============================================================================
  */
 
+/**
+ * Create a valid login FormData object.
+ */
 function createValidFormData() {
   const formData = new FormData();
 
@@ -134,36 +124,38 @@ function createValidFormData() {
 }
 
 /**
- * Simulate the Next.js redirect control flow.
- *
- * The real redirect() throws a framework-managed control-flow error.
+ * Validate a successful Action response.
  */
-async function expectLoginRedirect(formData = createValidFormData()) {
-  await expect(loginAction(formData)).rejects.toBe(mocks.redirectSignal);
+async function expectLoginSuccess(formData = createValidFormData()) {
+  const response = await loginAction(formData);
 
-  expect(mocks.redirect).toHaveBeenCalledTimes(1);
+  expect(response).toEqual({
+    success: true,
+    data: null,
+    message: null,
+  });
 
-  expect(mocks.redirect).toHaveBeenCalledWith(REDIRECT_PATH, REDIRECT_TYPE);
+  return response;
 }
 
 /**
  * Validate a failed Action response.
- *
- * A failed login must never trigger navigation.
  */
 function expectErrorResponse(response, code) {
   expect(response).toMatchObject({
     success: false,
     error: {
       code,
+      message: expect.any(String),
       fieldErrors: expect.any(Object),
       formErrors: expect.any(Array),
     },
   });
-
-  expect(mocks.redirect).not.toHaveBeenCalled();
 }
 
+/**
+ * Create a rate-limit exceeded error.
+ */
 function createRateLimitError() {
   return new AppError(
     ERROR_CODES.RATE_LIMIT_EXCEEDED,
@@ -177,6 +169,9 @@ function createRateLimitError() {
   );
 }
 
+/**
+ * Create a rate-limit infrastructure error.
+ */
 function createRateLimitUnavailableError() {
   return new AppError(
     ERROR_CODES.RATE_LIMIT_UNAVAILABLE,
@@ -232,11 +227,6 @@ beforeEach(() => {
 
   // Session revocation succeeds by default.
   mocks.revokeSessionByToken.mockResolvedValue(true);
-
-  // Simulate the Next.js redirect control-flow error.
-  mocks.redirect.mockImplementation(() => {
-    throw mocks.redirectSignal;
-  });
 });
 
 afterEach(() => {
@@ -251,7 +241,7 @@ afterEach(() => {
 
 describe("Client IP dependency", () => {
   it("retrieves and uses the client IP for IP-based rate limiting", async () => {
-    await expectLoginRedirect();
+    await expectLoginSuccess();
 
     expect(mocks.getClientIpAddress).toHaveBeenCalledTimes(1);
 
@@ -459,7 +449,7 @@ describe("FormData extraction and validation", () => {
 
     formData.set("unexpectedField", "unexpected-value");
 
-    await expectLoginRedirect(formData);
+    await expectLoginSuccess(formData);
 
     expect(mocks.loginUser).toHaveBeenCalledWith({
       identifier: LOGIN_IDENTIFIER,
@@ -485,7 +475,7 @@ describe("FormData extraction and validation", () => {
 
       formData.set("identifier", inputIdentifier);
 
-      await expectLoginRedirect(formData);
+      await expectLoginSuccess(formData);
 
       expect(mocks.createLoginIdentifier).toHaveBeenCalledWith(
         expectedIdentifier
@@ -510,7 +500,7 @@ describe("FormData extraction and validation", () => {
 
     formData.set("password", password);
 
-    await expectLoginRedirect(formData);
+    await expectLoginSuccess(formData);
 
     expect(mocks.loginUser).toHaveBeenCalledWith({
       identifier: LOGIN_IDENTIFIER,
@@ -545,7 +535,7 @@ describe("FormData extraction and validation", () => {
 
 describe("Rate limiting", () => {
   it("checks IP and identifier limits in the expected order", async () => {
-    await expectLoginRedirect();
+    await expectLoginSuccess();
 
     expect(mocks.checkRateLimit).toHaveBeenCalledTimes(2);
 
@@ -699,12 +689,12 @@ describe("Database connection", () => {
  */
 
 describe("Authentication and session creation", () => {
-  it("completes the login flow and redirects to the home page", async () => {
+  it("completes the login flow and returns a success response", async () => {
     const formData = createValidFormData();
 
     formData.set("identifier", " User@Example.COM ");
 
-    await expectLoginRedirect(formData);
+    await expectLoginSuccess(formData);
 
     expect(mocks.getClientIpAddress).toHaveBeenCalledTimes(1);
 
@@ -740,7 +730,6 @@ describe("Authentication and session creation", () => {
       mocks.loginUser.mock.invocationCallOrder[0],
       mocks.createSessionForUser.mock.invocationCallOrder[0],
       mocks.setSessionCookie.mock.invocationCallOrder[0],
-      mocks.redirect.mock.invocationCallOrder[0],
     ];
 
     expect(callOrder.every(Number.isInteger)).toBe(true);

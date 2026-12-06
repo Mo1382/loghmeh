@@ -7,16 +7,18 @@ import { Controller, useForm } from "react-hook-form";
 
 import { verificationCodeSchema } from "@/validations/auth.validation";
 
-import AuthSubmitButton from "@/components/ui/Buttons/AuthSubmitButton";
 import FormErrorMessage from "@/components/ui/Auth/FormErrorMessage";
+import AuthSubmitButton from "@/components/ui/Buttons/AuthSubmitButton";
 
-import VerificationCodeInput from "./VerificationCodeInput";
 import ResendCode from "./ResendCode";
+import VerificationCodeInput from "./VerificationCodeInput";
 
-import { getFirstErrorMessage } from "@/utils/get-first-error-message";
 import { clearNonPersistentRootError } from "@/utils/clear-non-persistent-root-error";
+import { getFirstErrorMessage } from "@/utils/get-first-error-message";
 
 import { getServerActionErrorMessage } from "@/utils/get-server-action-error-message";
+
+import { useRouter } from "next/navigation";
 
 /*
  * ============================================================================
@@ -33,10 +35,58 @@ const DEFAULT_RESEND_ERROR_MESSAGE =
 const NETWORK_ERROR_MESSAGE =
   "ارتباط با سرور برقرار نشد. لطفاً دوباره تلاش کنید.";
 
-const DEFAULT_RESEND_SUCCESS_MESSAGE =
-  "درخواست ارسال مجدد کد با موفقیت ثبت شد.";
+const INVALID_ACTION_RESPONSE_MESSAGE =
+  "پاسخ دریافتی از سرور معتبر نیست. لطفاً دوباره تلاش کنید.";
 
 const FORM_FIELDS = ["code"];
+
+/*
+ * ============================================================================
+ * Helpers
+ * ============================================================================
+ */
+
+function isValidResendSuccessResponse(response) {
+  return (
+    response !== null &&
+    typeof response === "object" &&
+    !Array.isArray(response) &&
+    response.success === true &&
+    response.data === null &&
+    typeof response.message === "string" &&
+    response.message.trim().length > 0
+  );
+}
+
+function isValidActionErrorResponse(response) {
+  const error = response?.error;
+
+  return (
+    response?.success === false &&
+    error !== null &&
+    typeof error === "object" &&
+    !Array.isArray(error) &&
+    typeof error.code === "string" &&
+    error.code.trim().length > 0 &&
+    typeof error.message === "string" &&
+    error.message.trim().length > 0 &&
+    error.fieldErrors !== null &&
+    typeof error.fieldErrors === "object" &&
+    !Array.isArray(error.fieldErrors) &&
+    Array.isArray(error.formErrors)
+  );
+}
+
+function isValidVerificationSuccessResponse(response) {
+  return (
+    response !== null &&
+    typeof response === "object" &&
+    !Array.isArray(response) &&
+    response.success === true &&
+    response.data === null &&
+    response.message === null
+  );
+}
 
 /*
  * ============================================================================
@@ -48,6 +98,7 @@ export default function VerificationCodeForm({
   email,
   submitAction,
   resendAction,
+  successPath,
   submitLabel = "تأیید کد",
   submitLoadingLabel = "در حال بررسی...",
   ariaLabelledBy,
@@ -57,6 +108,7 @@ export default function VerificationCodeForm({
   const [isResending, setIsResending] = useState(false);
   const [resendMessage, setResendMessage] = useState("");
 
+  const router = useRouter();
   const [resendError, setResendError] = useState("");
 
   const {
@@ -93,7 +145,12 @@ export default function VerificationCodeForm({
   }
 
   function handleSubmitError(serverError) {
-    const serverFieldErrors = serverError?.fieldErrors ?? {};
+    const serverFieldErrors =
+      serverError.fieldErrors &&
+      typeof serverError.fieldErrors === "object" &&
+      !Array.isArray(serverError.fieldErrors)
+        ? serverError.fieldErrors
+        : {};
 
     let hasFieldErrors = false;
 
@@ -114,7 +171,7 @@ export default function VerificationCodeForm({
     // Display general errors when no field error is available.
     if (!hasFieldErrors) {
       setError("root.server", {
-        type: serverError?.code ?? "server",
+        type: serverError.code ?? "server",
         message: getServerActionErrorMessage(
           serverError,
           DEFAULT_SUBMIT_ERROR_MESSAGE
@@ -123,17 +180,22 @@ export default function VerificationCodeForm({
     }
   }
 
-  function handleResendError(error) {
+  function handleResendError(error, reason) {
     setResendMessage("");
 
-    const isActionError =
-      error && typeof error === "object" && typeof error.code === "string";
+    if (reason === "action-error") {
+      setResendError(
+        getServerActionErrorMessage(error, DEFAULT_RESEND_ERROR_MESSAGE)
+      );
+      return;
+    }
 
-    const message = isActionError
-      ? getServerActionErrorMessage(error, DEFAULT_RESEND_ERROR_MESSAGE)
-      : NETWORK_ERROR_MESSAGE;
+    if (reason === "network") {
+      setResendError(NETWORK_ERROR_MESSAGE);
+      return;
+    }
 
-    setResendError(message);
+    setResendError(INVALID_ACTION_RESPONSE_MESSAGE);
   }
 
   /*
@@ -156,12 +218,20 @@ export default function VerificationCodeForm({
     try {
       const response = await submitAction(formData);
 
-      // Successful verification is handled by the Action redirect.
-      if (!response?.error) {
+      if (isValidVerificationSuccessResponse(response)) {
+        router.replace(successPath);
         return;
       }
 
-      handleSubmitError(response.error);
+      if (isValidActionErrorResponse(response)) {
+        handleSubmitError(response.error);
+        return;
+      }
+
+      setError("root.server", {
+        type: "server",
+        message: INVALID_ACTION_RESPONSE_MESSAGE,
+      });
     } catch {
       setError("root.server", {
         type: "server",
@@ -190,25 +260,32 @@ export default function VerificationCodeForm({
     try {
       const response = await resendAction(formData);
 
-      // A new code has been requested successfully.
-      if (response?.success === true) {
+      // A valid resend request has been accepted.
+      if (isValidResendSuccessResponse(response)) {
         resetField("code");
+        setResendMessage(response.message);
 
-        const successMessage =
-          typeof response.message === "string" &&
-          response.message.trim().length > 0
-            ? response.message
-            : DEFAULT_RESEND_SUCCESS_MESSAGE;
-
-        setResendMessage(successMessage);
+        return {
+          status: "success",
+        };
       }
 
-      return response;
+      // Preserve a valid Server Action error.
+      if (isValidActionErrorResponse(response)) {
+        return {
+          status: "action-error",
+          error: response.error,
+        };
+      }
+
+      // Reject malformed or unexpected Action responses.
+      return {
+        status: "invalid-response",
+      };
     } finally {
       setIsResending(false);
     }
   }
-
   /*
    * --------------------------------------------------------------------------
    * Render
@@ -221,8 +298,7 @@ export default function VerificationCodeForm({
       onSubmit={handleSubmit(onSubmit)}
       aria-labelledby={ariaLabelledBy}
       aria-label={ariaLabelledBy ? undefined : "فرم تأیید کد"}
-      dir="rtl"
-      className="mt-[26px] flex w-full flex-col"
+      className="mt-26 flex w-full flex-col"
     >
       {/* Verification Code Input */}
 
@@ -268,9 +344,9 @@ export default function VerificationCodeForm({
             role="status"
             className="
       mt-12 w-full text-right
-      text-12 leading-[18px] text-neutral-7
+      text-12 leading-18 text-neutral-7
       md:text-13 md:leading-5
-      lg:text-14 lg:leading-[21px]
+      lg:text-14 lg:leading-21
     "
           >
             {resendMessage}
@@ -286,7 +362,7 @@ export default function VerificationCodeForm({
 
       {/* Submit Button */}
 
-      <div className="mt-[28px] w-full shrink-0">
+      <div className="mt-28 w-full shrink-0">
         <AuthSubmitButton
           label={submitLabel}
           loadingLabel={submitLoadingLabel}

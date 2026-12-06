@@ -16,9 +16,6 @@ const mocks = vi.hoisted(() => ({
 
   connectDB: vi.fn(),
   verifyEmailService: vi.fn(),
-
-  redirect: vi.fn(),
-  redirectSignal: new Error("Mocked Next.js redirect"),
 }));
 
 /*
@@ -29,13 +26,6 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/rate-limit/get-client-ip-address", () => ({
   getClientIpAddress: mocks.getClientIpAddress,
-}));
-
-vi.mock("next/navigation", () => ({
-  redirect: mocks.redirect,
-  RedirectType: {
-    replace: "replace",
-  },
 }));
 
 vi.mock("@/lib/db", () => ({
@@ -78,9 +68,6 @@ const IP_RATE_LIMIT_IDENTIFIER = "mock-verify-email-ip-rate-limit-identifier";
 const EMAIL_RATE_LIMIT_IDENTIFIER =
   "mock-verify-email-email-rate-limit-identifier";
 
-const REDIRECT_PATH = "/login";
-const REDIRECT_TYPE = "replace";
-
 const EMAIL_VERIFICATION_FAILED_MESSAGE =
   "در حال حاضر امکان تأیید ایمیل با اطلاعات واردشده وجود ندارد. لطفاً اطلاعات را بررسی کرده و دوباره تلاش کنید.";
 
@@ -109,33 +96,29 @@ function createValidFormData({ email = EMAIL, code = VERIFICATION_CODE } = {}) {
 }
 
 /**
- * Simulate the Next.js redirect control flow.
- *
- * The real redirect() throws a framework-managed control-flow error.
+ * Validate a successful email-verification Action response.
  */
-async function expectVerifyEmailRedirect(formData = createValidFormData()) {
-  await expect(verifyEmailAction(formData)).rejects.toBe(mocks.redirectSignal);
-
-  expect(mocks.redirect).toHaveBeenCalledTimes(1);
-  expect(mocks.redirect).toHaveBeenCalledWith(REDIRECT_PATH, REDIRECT_TYPE);
+function expectVerifyEmailSuccess(response) {
+  expect(response).toEqual({
+    success: true,
+    data: null,
+    message: null,
+  });
 }
 
 /**
  * Validate a failed Action response.
- *
- * A failed email-verification attempt must never trigger navigation.
  */
 function expectErrorResponse(response, code) {
   expect(response).toMatchObject({
     success: false,
     error: {
       code,
+      message: expect.any(String),
       fieldErrors: expect.any(Object),
       formErrors: expect.any(Array),
     },
   });
-
-  expect(mocks.redirect).not.toHaveBeenCalled();
 }
 
 /**
@@ -204,11 +187,6 @@ beforeEach(() => {
 
   // Email verification succeeds by default.
   mocks.verifyEmailService.mockResolvedValue(undefined);
-
-  // Simulate the Next.js redirect control-flow error.
-  mocks.redirect.mockImplementation(() => {
-    throw mocks.redirectSignal;
-  });
 });
 
 afterEach(() => {
@@ -223,7 +201,9 @@ afterEach(() => {
 
 describe("Client IP dependency", () => {
   it("retrieves and uses the client IP for IP-based rate limiting", async () => {
-    await expectVerifyEmailRedirect();
+    const response = await verifyEmailAction(createValidFormData());
+
+    expectVerifyEmailSuccess(response);
 
     expect(mocks.getClientIpAddress).toHaveBeenCalledTimes(1);
     expect(mocks.createIpIdentifier).toHaveBeenCalledTimes(1);
@@ -279,8 +259,10 @@ describe("Client IP dependency", () => {
     expectErrorResponse(response, ERROR_CODES.INTERNAL_SERVER_ERROR);
     expect(response.error.message).toBe(INTERNAL_SERVER_ERROR_MESSAGE);
 
+    expect(mocks.getClientIpAddress).toHaveBeenCalledTimes(1);
     expect(mocks.createIpIdentifier).not.toHaveBeenCalled();
     expect(mocks.checkRateLimit).not.toHaveBeenCalled();
+
     expectVerificationWorkNotStarted();
 
     expect(consoleErrorSpy).toHaveBeenCalledWith(helperError);
@@ -306,6 +288,7 @@ describe("Client IP dependency", () => {
     expect(mocks.createIpIdentifier).toHaveBeenCalledTimes(1);
     expect(mocks.checkRateLimit).not.toHaveBeenCalled();
     expect(mocks.createEmailIdentifier).not.toHaveBeenCalled();
+
     expectVerificationWorkNotStarted();
 
     expect(consoleErrorSpy).toHaveBeenCalledWith(identifierError);
@@ -338,6 +321,7 @@ describe("FormData extraction and validation", () => {
 
   it.each(["email", "code"])("rejects a missing %s field", async (field) => {
     const formData = createValidFormData();
+
     formData.delete(field);
 
     const response = await verifyEmailAction(formData);
@@ -348,6 +332,7 @@ describe("FormData extraction and validation", () => {
     // Invalid input must be rejected before email-based limiting.
     expect(mocks.checkRateLimit).toHaveBeenCalledTimes(1);
     expect(mocks.createEmailIdentifier).not.toHaveBeenCalled();
+
     expectVerificationWorkNotStarted();
   });
 
@@ -370,12 +355,14 @@ describe("FormData extraction and validation", () => {
 
       expect(mocks.checkRateLimit).toHaveBeenCalledTimes(1);
       expect(mocks.createEmailIdentifier).not.toHaveBeenCalled();
+
       expectVerificationWorkNotStarted();
     }
   );
 
   it.each(["email", "code"])("rejects an empty %s field", async (field) => {
     const formData = createValidFormData();
+
     formData.set(field, "");
 
     const response = await verifyEmailAction(formData);
@@ -385,6 +372,7 @@ describe("FormData extraction and validation", () => {
 
     expect(mocks.checkRateLimit).toHaveBeenCalledTimes(1);
     expect(mocks.createEmailIdentifier).not.toHaveBeenCalled();
+
     expectVerificationWorkNotStarted();
   });
 
@@ -408,6 +396,7 @@ describe("FormData extraction and validation", () => {
 
       expect(mocks.checkRateLimit).toHaveBeenCalledTimes(1);
       expect(mocks.createEmailIdentifier).not.toHaveBeenCalled();
+
       expectVerificationWorkNotStarted();
     }
   );
@@ -429,6 +418,7 @@ describe("FormData extraction and validation", () => {
 
     expect(mocks.checkRateLimit).toHaveBeenCalledTimes(1);
     expect(mocks.createEmailIdentifier).not.toHaveBeenCalled();
+
     expectVerificationWorkNotStarted();
   });
 
@@ -439,7 +429,9 @@ describe("FormData extraction and validation", () => {
     formData.set("isAdmin", "true");
     formData.set("unexpectedField", "unexpected-value");
 
-    await expectVerifyEmailRedirect(formData);
+    const response = await verifyEmailAction(formData);
+
+    expectVerifyEmailSuccess(response);
 
     expect(mocks.verifyEmailService).toHaveBeenCalledWith({
       email: EMAIL,
@@ -456,7 +448,9 @@ describe("FormData extraction and validation", () => {
 
 describe("Rate limiting", () => {
   it("checks IP and email limits in the expected order", async () => {
-    await expectVerifyEmailRedirect();
+    const response = await verifyEmailAction(createValidFormData());
+
+    expectVerifyEmailSuccess(response);
 
     expect(mocks.checkRateLimit).toHaveBeenCalledTimes(2);
 
@@ -480,7 +474,9 @@ describe("Rate limiting", () => {
       email: " User@Example.COM ",
     });
 
-    await expectVerifyEmailRedirect(formData);
+    const response = await verifyEmailAction(formData);
+
+    expectVerifyEmailSuccess(response);
 
     expect(mocks.createEmailIdentifier).toHaveBeenCalledTimes(1);
     expect(mocks.createEmailIdentifier).toHaveBeenCalledWith(
@@ -504,6 +500,7 @@ describe("Rate limiting", () => {
 
     expect(mocks.checkRateLimit).toHaveBeenCalledTimes(1);
     expect(mocks.createEmailIdentifier).not.toHaveBeenCalled();
+
     expectVerificationWorkNotStarted();
   });
 
@@ -519,6 +516,7 @@ describe("Rate limiting", () => {
 
     expect(mocks.checkRateLimit).toHaveBeenCalledTimes(2);
     expect(mocks.createEmailIdentifier).toHaveBeenCalledTimes(1);
+
     expectVerificationWorkNotStarted();
   });
 
@@ -547,6 +545,7 @@ describe("Rate limiting", () => {
       expect(response.error).not.toHaveProperty("details");
 
       expect(mocks.checkRateLimit).toHaveBeenCalledTimes(expectedCalls);
+
       expectVerificationWorkNotStarted();
 
       if (limiterType === "IP") {
@@ -588,7 +587,6 @@ describe("Rate limiting", () => {
       const response = await verifyEmailAction(createValidFormData());
 
       expectErrorResponse(response, ERROR_CODES.INTERNAL_SERVER_ERROR);
-
       expect(response.error.message).toBe(INTERNAL_SERVER_ERROR_MESSAGE);
 
       expect(response.error).not.toHaveProperty("details");
@@ -630,6 +628,7 @@ describe("Rate limiting", () => {
     // IP limiting succeeds, but email limiting cannot be invoked.
     expect(mocks.checkRateLimit).toHaveBeenCalledTimes(1);
     expect(mocks.createEmailIdentifier).toHaveBeenCalledTimes(1);
+
     expectVerificationWorkNotStarted();
 
     expect(consoleErrorSpy).toHaveBeenCalledWith(identifierError);
@@ -788,7 +787,6 @@ describe("Email verification service", () => {
     const response = await verifyEmailAction(createValidFormData());
 
     expectErrorResponse(response, ERROR_CODES.INTERNAL_SERVER_ERROR);
-
     expect(response.error.message).toBe(INTERNAL_SERVER_ERROR_MESSAGE);
 
     expect(consoleErrorSpy).toHaveBeenCalledWith(serviceError);
@@ -821,11 +819,11 @@ describe("Email verification service", () => {
 
 /*
  * ============================================================================
- * Successful Email Verification and Redirect
+ * Successful Email Verification
  * ============================================================================
  */
 
-describe("Successful email verification and redirect", () => {
+describe("Successful email verification", () => {
   it.each([
     {
       description: "Persian digits",
@@ -843,7 +841,9 @@ describe("Successful email verification and redirect", () => {
         code: submittedCode,
       });
 
-      await expectVerifyEmailRedirect(formData);
+      const response = await verifyEmailAction(formData);
+
+      expectVerifyEmailSuccess(response);
 
       expect(mocks.createEmailIdentifier).toHaveBeenCalledWith(
         "auth:verify-email",
@@ -874,7 +874,7 @@ describe("Successful email verification and redirect", () => {
         identifier: EMAIL_RATE_LIMIT_IDENTIFIER,
       });
 
-      // Verify the full sequence from IP lookup through successful redirect.
+      // Verify the full sequence from IP lookup through successful verification.
       const callOrder = [
         mocks.getClientIpAddress.mock.invocationCallOrder[0],
         mocks.createIpIdentifier.mock.invocationCallOrder[0],
@@ -883,7 +883,6 @@ describe("Successful email verification and redirect", () => {
         mocks.checkRateLimit.mock.invocationCallOrder[1],
         mocks.connectDB.mock.invocationCallOrder[0],
         mocks.verifyEmailService.mock.invocationCallOrder[0],
-        mocks.redirect.mock.invocationCallOrder[0],
       ];
 
       expect(callOrder.every(Number.isInteger)).toBe(true);

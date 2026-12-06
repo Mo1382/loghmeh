@@ -114,14 +114,15 @@ export default function ResendCode({
    * Rate-limit errors restart the countdown using the server-provided
    * retryAfter value. Other errors leave the countdown unchanged.
    */
-  function handleResendFailure(error) {
-    const retryAfter = getRetryAfterSeconds(error);
+  function handleResendFailure(error, reason) {
+    const retryAfter =
+      reason === "action-error" ? getRetryAfterSeconds(error) : null;
 
     if (retryAfter !== null) {
       startCountdown(retryAfter);
     }
 
-    onError?.(error);
+    onError?.(error, reason);
   }
 
   /*
@@ -142,23 +143,24 @@ export default function ResendCode({
       try {
         result = await onResend();
       } catch (requestError) {
-        handleResendFailure(requestError);
+        handleResendFailure(requestError, "network");
         return;
       }
 
-      // Check the request result.
-      const isSuccessful = result === true || result?.success === true;
-
-      if (!isSuccessful) {
-        handleResendFailure(
-          result?.error ?? new Error("Resend request failed.")
-        );
-
+      // Handle a valid successful response.
+      if (result?.status === "success") {
+        startCountdown(cooldownSeconds);
         return;
       }
 
-      // Restart the countdown after a successful request.
-      startCountdown(cooldownSeconds);
+      // Handle a valid Server Action error.
+      if (result?.status === "action-error") {
+        handleResendFailure(result.error, "action-error");
+        return;
+      }
+
+      // Reject malformed or unexpected responses.
+      handleResendFailure(null, "invalid-response");
     } finally {
       setIsLoading(false);
     }

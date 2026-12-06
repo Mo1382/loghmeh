@@ -4,8 +4,6 @@ import { createIpIdentifier } from "@/lib/rate-limit/identifiers";
 import { registerIpLimiter } from "@/lib/rate-limit/policies";
 import { checkRateLimit } from "@/lib/rate-limit/rate-limit";
 
-import { redirect, RedirectType } from "next/navigation";
-
 import {
   createActionErrorResponse,
   createActionSuccessResponse,
@@ -69,7 +67,6 @@ function extractRegisterInput(formData) {
  *
  * A failed email submission does not undo a successfully created account.
  *
- /**
  * On successful account creation, returns the email address and
  * verification-email submission status.
  *

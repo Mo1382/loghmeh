@@ -6,19 +6,11 @@ import AppError from "@/lib/errors/AppError";
 
 const mocks = vi.hoisted(() => ({
   connectDB: vi.fn(),
-
   getClientIpAddress: vi.fn(),
-
   createIpIdentifier: vi.fn(),
-
   checkRateLimit: vi.fn(),
-
   registerIpLimiter: { name: "register-ip-limiter" },
-
   registerUser: vi.fn(),
-
-  redirect: vi.fn(),
-  redirectSignal: new Error("Mocked Next.js redirect"),
 }));
 
 /*
@@ -33,13 +25,6 @@ vi.mock("@/lib/db", () => ({
 
 vi.mock("@/lib/rate-limit/get-client-ip-address", () => ({
   getClientIpAddress: mocks.getClientIpAddress,
-}));
-
-vi.mock("next/navigation", () => ({
-  redirect: mocks.redirect,
-  RedirectType: {
-    replace: "replace",
-  },
 }));
 
 vi.mock("@/lib/rate-limit/identifiers", () => ({
@@ -67,26 +52,16 @@ import { registerAction } from "@/app/actions/auth/register";
  */
 
 const CLIENT_IP = "203.0.113.42";
-
 const IP_RATE_LIMIT_IDENTIFIER = "mock-register-ip-rate-limit-identifier";
 
 const REGISTRATION_USERNAME = "کاربر_یک";
 const REGISTRATION_EMAIL = "user+tag@example.com";
 const REGISTRATION_PASSWORD = "ValidPassword123";
 
-const ACCEPTED_EMAIL_REDIRECT =
-  "/verify-email?email=user%2Btag%40example.com&emailSubmission=accepted";
-
-const FAILED_EMAIL_REDIRECT =
-  "/verify-email?email=user%2Btag%40example.com&emailSubmission=failed";
-
-const REDIRECT_TYPE = "replace";
-
 const RATE_LIMIT_UNAVAILABLE_MESSAGE =
   "در حال حاضر امکان بررسی محدودیت درخواست‌ها وجود ندارد. لطفاً کمی بعد دوباره تلاش کنید.";
 
 const INVALID_REQUEST_MESSAGE = "درخواست نامعتبر است.";
-
 const INTERNAL_SERVER_ERROR_MESSAGE = "خطای غیرمنتظره‌ای رخ داد.";
 
 /*
@@ -108,37 +83,29 @@ function createValidFormData() {
 }
 
 /**
- * Simulate the Next.js redirect control flow.
- *
- * The real redirect() throws a framework-managed control-flow error.
+ * Validate a successful registration Action response.
  */
-async function expectRegisterRedirect(
-  destination,
-  formData = createValidFormData()
-) {
-  await expect(registerAction(formData)).rejects.toBe(mocks.redirectSignal);
-
-  expect(mocks.redirect).toHaveBeenCalledTimes(1);
-
-  expect(mocks.redirect).toHaveBeenCalledWith(destination, REDIRECT_TYPE);
+function expectRegisterSuccess(response, expectedData) {
+  expect(response).toEqual({
+    success: true,
+    data: expectedData,
+    message: null,
+  });
 }
 
 /**
  * Validate a failed Action response.
- *
- * A failed registration must never trigger navigation.
  */
 function expectErrorResponse(response, code) {
   expect(response).toMatchObject({
     success: false,
     error: {
       code,
+      message: expect.any(String),
       fieldErrors: expect.any(Object),
       formErrors: expect.any(Array),
     },
   });
-
-  expect(mocks.redirect).not.toHaveBeenCalled();
 }
 
 /**
@@ -202,11 +169,6 @@ beforeEach(() => {
     },
     verificationEmailSubmissionAccepted: true,
   }));
-
-  // Simulate the Next.js redirect control-flow error.
-  mocks.redirect.mockImplementation(() => {
-    throw mocks.redirectSignal;
-  });
 });
 
 afterEach(() => {
@@ -286,8 +248,6 @@ describe("Client IP dependency", () => {
 
     expect(mocks.checkRateLimit).not.toHaveBeenCalled();
     expect(mocks.registerUser).not.toHaveBeenCalled();
-
-    expect(mocks.redirect).not.toHaveBeenCalled();
 
     expect(consoleErrorSpy).toHaveBeenCalledWith(identifierError);
   });
@@ -446,7 +406,12 @@ describe("FormData extraction and validation", () => {
     formData.set("isAdmin", "true");
     formData.set("unexpectedField", "unexpected-value");
 
-    await expectRegisterRedirect(ACCEPTED_EMAIL_REDIRECT, formData);
+    const response = await registerAction(formData);
+
+    expectRegisterSuccess(response, {
+      email: REGISTRATION_EMAIL,
+      emailSubmission: "accepted",
+    });
 
     expect(mocks.registerUser).toHaveBeenCalledTimes(1);
 
@@ -463,7 +428,12 @@ describe("FormData extraction and validation", () => {
 
     formData.set("title", USER_TITLES.COOK);
 
-    await expectRegisterRedirect(ACCEPTED_EMAIL_REDIRECT, formData);
+    const response = await registerAction(formData);
+
+    expectRegisterSuccess(response, {
+      email: REGISTRATION_EMAIL,
+      emailSubmission: "accepted",
+    });
 
     expect(mocks.registerUser).toHaveBeenCalledWith({
       username: REGISTRATION_USERNAME,
@@ -475,12 +445,16 @@ describe("FormData extraction and validation", () => {
 
   it("preserves the password exactly as submitted", async () => {
     const formData = createValidFormData();
-
     const password = "  ValidPassword123  ";
 
     formData.set("password", password);
 
-    await expectRegisterRedirect(ACCEPTED_EMAIL_REDIRECT, formData);
+    const response = await registerAction(formData);
+
+    expectRegisterSuccess(response, {
+      email: REGISTRATION_EMAIL,
+      emailSubmission: "accepted",
+    });
 
     expect(mocks.registerUser).toHaveBeenCalledWith({
       username: REGISTRATION_USERNAME,
@@ -499,7 +473,12 @@ describe("FormData extraction and validation", () => {
 
 describe("Rate limiting", () => {
   it("uses only the registration IP limiter", async () => {
-    await expectRegisterRedirect(ACCEPTED_EMAIL_REDIRECT);
+    const response = await registerAction(createValidFormData());
+
+    expectRegisterSuccess(response, {
+      email: REGISTRATION_EMAIL,
+      emailSubmission: "accepted",
+    });
 
     expect(mocks.checkRateLimit).toHaveBeenCalledTimes(1);
 
@@ -591,7 +570,6 @@ describe("Registration service", () => {
 
       expect(mocks.checkRateLimit).toHaveBeenCalledTimes(1);
       expect(mocks.registerUser).toHaveBeenCalledTimes(1);
-      expect(mocks.redirect).not.toHaveBeenCalled();
     }
   );
 
@@ -612,21 +590,24 @@ describe("Registration service", () => {
 
     expect(mocks.registerUser).toHaveBeenCalledTimes(1);
 
-    expect(mocks.redirect).not.toHaveBeenCalled();
-
     expect(consoleErrorSpy).toHaveBeenCalledWith(serviceError);
   });
 });
 
 /*
  * ============================================================================
- * Successful Registration and Redirect
+ * Successful Registration
  * ============================================================================
  */
 
-describe("Successful registration and redirect", () => {
-  it("redirects to email verification when email submission is accepted", async () => {
-    await expectRegisterRedirect(ACCEPTED_EMAIL_REDIRECT);
+describe("Successful registration", () => {
+  it("returns the verification email data when email submission is accepted", async () => {
+    const response = await registerAction(createValidFormData());
+
+    expectRegisterSuccess(response, {
+      email: REGISTRATION_EMAIL,
+      emailSubmission: "accepted",
+    });
 
     expect(mocks.connectDB).toHaveBeenCalledTimes(1);
 
@@ -656,7 +637,6 @@ describe("Successful registration and redirect", () => {
       mocks.checkRateLimit.mock.invocationCallOrder[0],
       mocks.connectDB.mock.invocationCallOrder[0],
       mocks.registerUser.mock.invocationCallOrder[0],
-      mocks.redirect.mock.invocationCallOrder[0],
     ];
 
     expect(callOrder.every(Number.isInteger)).toBe(true);
@@ -664,7 +644,7 @@ describe("Successful registration and redirect", () => {
     expect(callOrder).toEqual([...callOrder].sort((a, b) => a - b));
   });
 
-  it("redirects to email verification even when email submission fails", async () => {
+  it("returns a successful response with failed email submission status", async () => {
     mocks.registerUser.mockResolvedValueOnce({
       user: {
         email: REGISTRATION_EMAIL,
@@ -672,17 +652,17 @@ describe("Successful registration and redirect", () => {
       verificationEmailSubmissionAccepted: false,
     });
 
-    await expectRegisterRedirect(FAILED_EMAIL_REDIRECT);
+    const response = await registerAction(createValidFormData());
+
+    expectRegisterSuccess(response, {
+      email: REGISTRATION_EMAIL,
+      emailSubmission: "failed",
+    });
 
     expect(mocks.registerUser).toHaveBeenCalledTimes(1);
-
-    expect(mocks.redirect).toHaveBeenCalledWith(
-      FAILED_EMAIL_REDIRECT,
-      REDIRECT_TYPE
-    );
   });
 
-  it("uses the email returned by the registration service in the redirect URL", async () => {
+  it("uses the email returned by the registration service in the success data", async () => {
     const serviceEmail = "normalized@example.com";
 
     mocks.registerUser.mockResolvedValueOnce({
@@ -692,13 +672,22 @@ describe("Successful registration and redirect", () => {
       verificationEmailSubmissionAccepted: true,
     });
 
-    await expectRegisterRedirect(
-      "/verify-email?email=normalized%40example.com&emailSubmission=accepted"
-    );
+    const response = await registerAction(createValidFormData());
+
+    expectRegisterSuccess(response, {
+      email: serviceEmail,
+      emailSubmission: "accepted",
+    });
 
     expect(mocks.registerUser).toHaveBeenCalledTimes(1);
   });
 });
+
+/*
+ * ============================================================================
+ * Database Connection
+ * ============================================================================
+ */
 
 describe("Database connection", () => {
   it("returns an internal error when the database connection fails", async () => {
@@ -720,7 +709,6 @@ describe("Database connection", () => {
     expect(mocks.connectDB).toHaveBeenCalledTimes(1);
 
     expect(mocks.registerUser).not.toHaveBeenCalled();
-    expect(mocks.redirect).not.toHaveBeenCalled();
 
     expect(consoleErrorSpy).toHaveBeenCalledWith(databaseError);
   });

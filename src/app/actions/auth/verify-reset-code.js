@@ -1,7 +1,6 @@
 "use server";
 
 import { cookies } from "next/headers";
-import { redirect, RedirectType } from "next/navigation";
 
 import {
   createEmailIdentifier,
@@ -12,7 +11,10 @@ import { verifyPasswordResetLimiter } from "@/lib/rate-limit/policies";
 
 import { checkRateLimit } from "@/lib/rate-limit/rate-limit";
 
-import { createActionErrorResponse } from "@/lib/actions/action-response";
+import {
+  createActionErrorResponse,
+  createActionSuccessResponse,
+} from "@/lib/actions/action-response";
 
 import { verifyPasswordResetCode as verifyPasswordResetCodeService } from "@/services/auth.service";
 
@@ -24,8 +26,8 @@ import { getClientIpAddress } from "@/lib/rate-limit/get-client-ip-address";
 
 import { getSingleFormDataValue } from "@/lib/form-data/get-single-form-data-value";
 
-import AppError from "@/lib/errors/AppError";
 import { ERROR_CODES } from "@/constants/error-codes";
+import AppError from "@/lib/errors/AppError";
 
 import {
   PASSWORD_RESET_TOKEN_COOKIE_NAME,
@@ -81,8 +83,8 @@ function extractVerifyResetCodeInput(formData) {
  * Applies IP-based and email-based rate limits, validates the submitted
  * data, and delegates code verification and token generation to the Service.
  *
- * On success, stores the reset token in an HttpOnly cookie and redirects
- * the user to the password-reset page.
+ * On success, stores the reset token in an HttpOnly cookie and returns
+ * a standardized Action success response.
  *
  * Returns a standardized Action error response when validation,
  * rate limiting, or verification fails.
