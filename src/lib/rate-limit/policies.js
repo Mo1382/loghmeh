@@ -2,6 +2,8 @@ import { Ratelimit } from "@upstash/ratelimit";
 
 import { redis } from "./redis";
 
+import { RESEND_VERIFICATION_CODE_COOLDOWN_SECONDS } from "@/constants/auth";
+
 // const DEFAULT_RATE_LIMIT_TIMEOUT_MS = 1_500;
 const DEFAULT_RATE_LIMIT_TIMEOUT_MS = 5_000;
 
@@ -74,7 +76,7 @@ export const resendVerificationCodeEmailLimiter = createLimiter({
 export const resendVerificationCodeEmailCooldownLimiter = createLimiter({
   name: "auth:resend-verification-code:email-cooldown",
   requests: 1,
-  window: "2 m",
+  window: `${RESEND_VERIFICATION_CODE_COOLDOWN_SECONDS} s`,
 });
 
 export const forgotPasswordEmailCooldownLimiter = createLimiter({

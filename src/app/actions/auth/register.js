@@ -101,7 +101,7 @@ export async function registerAction(formData) {
 
     return createActionSuccessResponse({
       email,
-      emailSubmission: verificationEmailSubmissionAccepted
+      emailSubmissionStatus: verificationEmailSubmissionAccepted
         ? "accepted"
         : "failed",
     });

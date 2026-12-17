@@ -10,13 +10,13 @@ import VerificationCodeMessage from "@/components/ui/Form/VerificationCodeMessag
  */
 
 const cardClassName = `
-  mt-[22px] flex min-h-[304px] w-full shrink-0 flex-col
-  rounded-[18px] border border-neutral-4
+  mt-22 flex min-h-[304px] w-full shrink-0 flex-col
+  rounded-card-sm border border-neutral-4
   bg-neutral-1 px-[15px] pb-[30px] pt-[23px]
   shadow-card
 
   md:mt-[27px] md:min-h-[364px]
-  md:rounded-[24px] md:px-[31px]
+  md:rounded-card md:px-[31px]
   md:pb-[35px] md:pt-[35px]
 
   lg:mt-32 lg:min-h-[368px]
@@ -34,6 +34,7 @@ export default function VerificationCodePage({
   icon,
   headingId,
   email,
+  emailSubmissionStatus = null,
   children,
 }) {
   return (
@@ -42,7 +43,10 @@ export default function VerificationCodePage({
 
       <AuthPageContent title={title} icon={icon} headingId={headingId}>
         <div className={cardClassName}>
-          <VerificationCodeMessage email={email} />
+          <VerificationCodeMessage
+            email={email}
+            emailSubmissionStatus={emailSubmissionStatus}
+          />
 
           {children}
         </div>

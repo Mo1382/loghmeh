@@ -103,6 +103,7 @@ export default function VerificationCodeForm({
   submitLoadingLabel = "در حال بررسی...",
   ariaLabelledBy,
   resendCooldownSeconds,
+  initialResendCooldownSeconds,
   autoFocus = true,
 }) {
   const [isResending, setIsResending] = useState(false);
@@ -337,6 +338,7 @@ export default function VerificationCodeForm({
           onResend={isSubmitting ? undefined : handleResend}
           onError={handleResendError}
           cooldownSeconds={resendCooldownSeconds}
+          initialCooldownSeconds={initialResendCooldownSeconds}
         />
 
         {resendMessage ? (

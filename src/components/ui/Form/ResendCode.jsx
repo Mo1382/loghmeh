@@ -59,15 +59,20 @@ export default function ResendCode({
   onResend,
   onError,
   cooldownSeconds: cooldownSecondsProp = DEFAULT_RESEND_DELAY_SECONDS,
+  initialCooldownSeconds: initialCooldownSecondsProp,
 }) {
   const cooldownSeconds = Number.isFinite(cooldownSecondsProp)
     ? Math.max(0, Math.floor(cooldownSecondsProp))
     : DEFAULT_RESEND_DELAY_SECONDS;
 
+  const initialCooldownSeconds = Number.isFinite(initialCooldownSecondsProp)
+    ? Math.max(0, Math.floor(initialCooldownSecondsProp))
+    : cooldownSeconds;
+
   const [currentTime, setCurrentTime] = useState(() => Date.now());
 
   const [deadline, setDeadline] = useState(
-    () => currentTime + cooldownSeconds * 1000
+    () => currentTime + initialCooldownSeconds * 1000
   );
 
   const [isLoading, setIsLoading] = useState(false);

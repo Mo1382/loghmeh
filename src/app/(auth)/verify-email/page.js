@@ -30,9 +30,10 @@ export default async function VerifyEmailPage({ searchParams }) {
   const email =
     typeof query?.email === "string" ? query.email.trim().toLowerCase() : "";
 
-  const emailSubmission =
-    query?.emailSubmission === "accepted" || query?.emailSubmission === "failed"
-      ? query.emailSubmission
+  const emailSubmissionStatus =
+    query?.emailSubmissionStatus === "accepted" ||
+    query?.emailSubmissionStatus === "failed"
+      ? query.emailSubmissionStatus
       : null;
 
   // A valid email address is required to continue email verification.
@@ -46,8 +47,12 @@ export default async function VerifyEmailPage({ searchParams }) {
       icon={MailIcon}
       headingId="verify-email-heading"
       email={email}
+      emailSubmissionStatus={emailSubmissionStatus}
     >
-      <VerifyEmailForm email={email} emailSubmission={emailSubmission} />
+      <VerifyEmailForm
+        email={email}
+        emailSubmissionStatus={emailSubmissionStatus}
+      />
     </VerificationCodePage>
   );
 }

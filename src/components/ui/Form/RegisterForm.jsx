@@ -123,12 +123,12 @@ export default function RegisterForm() {
 
       // Handle successful registration.
       if (response?.success === true) {
-        const { email, emailSubmission } = response.data ?? {};
+        const { email, emailSubmissionStatus } = response.data ?? {};
 
         const isValidSuccessData =
           typeof email === "string" &&
           email.trim().length > 0 &&
-          ["accepted", "failed"].includes(emailSubmission);
+          ["accepted", "failed"].includes(emailSubmissionStatus);
 
         if (!isValidSuccessData) {
           setError("root.server", {
@@ -141,8 +141,10 @@ export default function RegisterForm() {
 
         const query = new URLSearchParams({
           email,
-          emailSubmission,
+          emailSubmissionStatus,
         });
+
+        router.replace(`/verify-email?${query.toString()}`);
 
         router.replace(`/verify-email?${query.toString()}`);
 
