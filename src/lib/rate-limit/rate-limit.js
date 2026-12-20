@@ -129,3 +129,50 @@ export async function checkMultipleRateLimits(checks) {
     )
   );
 }
+
+/**
+ * Read the remaining cooldown without consuming a rate-limit token.
+ */
+export async function getRateLimitCooldownSeconds({ limiter, identifier }) {
+  if (!limiter || typeof limiter.getRemaining !== "function") {
+    throw new TypeError("A rate limiter with getRemaining() is required.");
+  }
+
+  if (typeof identifier !== "string" || identifier.trim().length === 0) {
+    throw new TypeError("Rate limit identifier is required.");
+  }
+
+  if (identifier !== identifier.trim()) {
+    throw new TypeError(
+      "Rate limit identifier must not contain surrounding whitespace."
+    );
+  }
+
+  let result;
+
+  try {
+    result = await limiter.getRemaining(identifier);
+  } catch (error) {
+    console.error("Rate limiter state lookup failed.", error);
+
+    throw createRateLimitUnavailableError("remaining_lookup_failed");
+  }
+
+  const isValidResult =
+    result !== null &&
+    typeof result === "object" &&
+    !Array.isArray(result) &&
+    Number.isFinite(result.remaining) &&
+    Number.isFinite(result.reset) &&
+    result.reset >= 0;
+
+  if (!isValidResult) {
+    throw createRateLimitUnavailableError("invalid_remaining_response");
+  }
+
+  if (result.remaining > 0) {
+    return 0;
+  }
+
+  return Math.max(0, Math.ceil((result.reset - Date.now()) / 1000));
+}

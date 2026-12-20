@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ERROR_CODES } from "@/constants/error-codes";
 import AppError from "@/lib/errors/AppError";
 
+const NOW = 1_800_000_000_000;
+
 /*
  * ============================================================================
  * Mocks
@@ -124,10 +126,12 @@ function createValidFormData(email = SUBMITTED_EMAIL) {
 /**
  * Validate a successful Action response.
  */
-function expectSuccessResponse(response) {
+function expectSuccessResponse(response, cooldownSeconds = 120) {
   expect(response).toEqual({
     success: true,
-    data: null,
+    data: {
+      cooldownSeconds,
+    },
     message: SUCCESS_MESSAGE,
   });
 }
@@ -248,6 +252,9 @@ beforeEach(() => {
   // All rate-limit checks pass by default.
   mocks.checkRateLimit.mockResolvedValue({
     success: true,
+    limit: 1,
+    remaining: 0,
+    reset: NOW + 120_000,
   });
 
   // Database connection succeeds by default.
@@ -847,7 +854,9 @@ describe("Resend verification code service", () => {
 
     expect(response).toEqual({
       success: true,
-      data: null,
+      data: {
+        cooldownSeconds: 120,
+      },
       message: SUCCESS_MESSAGE,
     });
 

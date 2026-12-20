@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ERROR_CODES } from "@/constants/error-codes";
 import AppError from "@/lib/errors/AppError";
 
+const NOW = 1_800_000_000_000;
+
 /*
  * ============================================================================
  * Mocks
@@ -121,10 +123,16 @@ function createValidFormData(email = SUBMITTED_EMAIL) {
 /**
  * Validate a successful Action response.
  */
-function expectSuccessResponse(response, message = SUCCESS_MESSAGE) {
+function expectSuccessResponse(
+  response,
+  message = SUCCESS_MESSAGE,
+  cooldownSeconds = 120
+) {
   expect(response).toEqual({
     success: true,
-    data: null,
+    data: {
+      cooldownSeconds,
+    },
     message,
   });
 }
@@ -246,6 +254,9 @@ beforeEach(() => {
   // All rate-limit checks pass by default.
   mocks.checkRateLimit.mockResolvedValue({
     success: true,
+    limit: 1,
+    remaining: 0,
+    reset: NOW + 120_000,
   });
 
   // Database connection succeeds by default.
@@ -680,6 +691,44 @@ describe("Rate limiting", () => {
     expectPasswordResetWorkNotStarted();
 
     expect(consoleErrorSpy).toHaveBeenCalledWith(identifierError);
+  });
+
+  it("returns the remaining password-reset cooldown after the Service completes", async () => {
+    let currentTime = NOW;
+
+    vi.spyOn(Date, "now").mockImplementation(() => currentTime);
+
+    const cooldownResult = {
+      success: true,
+      limit: 1,
+      remaining: 0,
+      reset: NOW + 120_000,
+    };
+
+    mocks.checkRateLimit.mockImplementation(async ({ limiter }) => {
+      if (limiter === mocks.forgotPasswordEmailCooldownLimiter) {
+        return cooldownResult;
+      }
+
+      return {
+        success: true,
+        limit: 3,
+        remaining: 2,
+        reset: NOW + 600_000,
+      };
+    });
+
+    mocks.requestPasswordResetService.mockImplementation(async () => {
+      currentTime = NOW + 35_000;
+
+      return {
+        message: SUCCESS_MESSAGE,
+      };
+    });
+
+    const response = await resendPasswordResetCodeAction(createValidFormData());
+
+    expectSuccessResponse(response, SUCCESS_MESSAGE, 85);
   });
 });
 

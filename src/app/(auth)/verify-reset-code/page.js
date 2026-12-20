@@ -7,6 +7,14 @@ import VerifyResetCodeForm from "@/components/ui/Form/VerifyResetCodeForm";
 
 import { isValidEmail } from "@/lib/validation/isValidEmail";
 
+import { PASSWORD_RESET_CODE_RESEND_COOLDOWN_SECONDS } from "@/constants/auth";
+
+import { forgotPasswordEmailCooldownLimiter } from "@/lib/rate-limit/policies";
+
+import { createEmailIdentifier } from "@/lib/rate-limit/identifiers";
+
+import { getRateLimitCooldownSeconds } from "@/lib/rate-limit/rate-limit";
+
 /*
  * ============================================================================
  * Metadata
@@ -35,6 +43,18 @@ export default async function VerifyResetCodePage({ searchParams }) {
     redirect("/forgot-password");
   }
 
+  let initialResendCooldownSeconds =
+    PASSWORD_RESET_CODE_RESEND_COOLDOWN_SECONDS;
+
+  try {
+    initialResendCooldownSeconds = await getRateLimitCooldownSeconds({
+      limiter: forgotPasswordEmailCooldownLimiter,
+      identifier: createEmailIdentifier("auth:forgot-password", email),
+    });
+  } catch (error) {
+    console.error("Could not read password reset resend cooldown.", error);
+  }
+
   return (
     <VerificationCodePage
       title="بازیابی رمز عبور"
@@ -42,7 +62,10 @@ export default async function VerifyResetCodePage({ searchParams }) {
       headingId="verify-reset-code-heading"
       email={email}
     >
-      <VerifyResetCodeForm email={email} />
+      <VerifyResetCodeForm
+        email={email}
+        initialResendCooldownSeconds={initialResendCooldownSeconds}
+      />
     </VerificationCodePage>
   );
 }

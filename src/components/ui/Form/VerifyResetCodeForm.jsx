@@ -11,7 +11,10 @@ import { PASSWORD_RESET_CODE_RESEND_COOLDOWN_SECONDS } from "@/constants/auth";
  * ============================================================================
  */
 
-export default function VerifyResetCodeForm({ email }) {
+export default function VerifyResetCodeForm({
+  email,
+  initialResendCooldownSeconds = PASSWORD_RESET_CODE_RESEND_COOLDOWN_SECONDS,
+}) {
   return (
     <VerificationCodeForm
       email={email}
@@ -23,7 +26,7 @@ export default function VerifyResetCodeForm({ email }) {
       submitLoadingLabel="در حال بررسی..."
       ariaLabelledBy="verify-reset-code-heading"
       resendCooldownSeconds={PASSWORD_RESET_CODE_RESEND_COOLDOWN_SECONDS}
-      initialResendCooldownSeconds={PASSWORD_RESET_CODE_RESEND_COOLDOWN_SECONDS}
+      initialResendCooldownSeconds={initialResendCooldownSeconds}
     />
   );
 }

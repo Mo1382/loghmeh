@@ -47,18 +47,25 @@ const FORM_FIELDS = ["code"];
  * ============================================================================
  */
 
-function isValidResendSuccessResponse(response) {
+function isValidResendSuccessResponse(response, maxCooldownSeconds) {
+  const cooldownSeconds = response?.data?.cooldownSeconds;
+
   return (
     response !== null &&
     typeof response === "object" &&
     !Array.isArray(response) &&
     response.success === true &&
-    response.data === null &&
+    response.data !== null &&
+    typeof response.data === "object" &&
+    !Array.isArray(response.data) &&
+    Number.isSafeInteger(cooldownSeconds) &&
+    cooldownSeconds >= 0 &&
+    Number.isSafeInteger(maxCooldownSeconds) &&
+    cooldownSeconds <= maxCooldownSeconds &&
     typeof response.message === "string" &&
     response.message.trim().length > 0
   );
 }
-
 function isValidActionErrorResponse(response) {
   const error = response?.error;
 
@@ -264,12 +271,13 @@ export default function VerificationCodeForm({
       const response = await resendAction(formData);
 
       // A valid resend request has been accepted.
-      if (isValidResendSuccessResponse(response)) {
+      if (isValidResendSuccessResponse(response, resendCooldownSeconds)) {
         resetField("code");
         setResendMessage(response.message);
 
         return {
           status: "success",
+          cooldownSeconds: response.data.cooldownSeconds,
         };
       }
 

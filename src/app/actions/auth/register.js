@@ -1,7 +1,14 @@
 "use server";
 
-import { createIpIdentifier } from "@/lib/rate-limit/identifiers";
-import { registerIpLimiter } from "@/lib/rate-limit/policies";
+import {
+  createEmailIdentifier,
+  createIpIdentifier,
+} from "@/lib/rate-limit/identifiers";
+
+import {
+  registerIpLimiter,
+  resendVerificationCodeEmailCooldownLimiter,
+} from "@/lib/rate-limit/policies";
 import { checkRateLimit } from "@/lib/rate-limit/rate-limit";
 
 import {
@@ -98,6 +105,35 @@ export async function registerAction(formData) {
 
     const verificationEmailSubmissionAccepted =
       result.verificationEmailSubmissionAccepted;
+
+    if (result.verificationEmailSubmissionAccepted) {
+      try {
+        const cooldownIdentifier = createEmailIdentifier(
+          "auth:resend-verification-code",
+          email
+        );
+
+        const cooldownResult =
+          await resendVerificationCodeEmailCooldownLimiter.limit(
+            cooldownIdentifier
+          );
+
+        if (
+          !cooldownResult ||
+          cooldownResult.reason === "timeout" ||
+          typeof cooldownResult.success !== "boolean"
+        ) {
+          throw new Error(
+            "Could not confirm email verification cooldown initialization."
+          );
+        }
+      } catch (error) {
+        console.error(
+          "Could not initialize email verification cooldown.",
+          error
+        );
+      }
+    }
 
     return createActionSuccessResponse({
       email,

@@ -7,6 +7,14 @@ import VerifyEmailForm from "@/components/ui/Form/VerifyEmailForm";
 
 import { isValidEmail } from "@/lib/validation/isValidEmail";
 
+import { RESEND_VERIFICATION_CODE_COOLDOWN_SECONDS } from "@/constants/auth";
+
+import { resendVerificationCodeEmailCooldownLimiter } from "@/lib/rate-limit/policies";
+
+import { createEmailIdentifier } from "@/lib/rate-limit/identifiers";
+
+import { getRateLimitCooldownSeconds } from "@/lib/rate-limit/rate-limit";
+
 /*
  * ============================================================================
  * Metadata
@@ -41,6 +49,17 @@ export default async function VerifyEmailPage({ searchParams }) {
     redirect("/register");
   }
 
+  let initialResendCooldownSeconds = RESEND_VERIFICATION_CODE_COOLDOWN_SECONDS;
+
+  try {
+    initialResendCooldownSeconds = await getRateLimitCooldownSeconds({
+      limiter: resendVerificationCodeEmailCooldownLimiter,
+      identifier: createEmailIdentifier("auth:resend-verification-code", email),
+    });
+  } catch (error) {
+    console.error("Could not read email verification resend cooldown.", error);
+  }
+
   return (
     <VerificationCodePage
       title="تأیید ایمیل"
@@ -51,7 +70,7 @@ export default async function VerifyEmailPage({ searchParams }) {
     >
       <VerifyEmailForm
         email={email}
-        emailSubmissionStatus={emailSubmissionStatus}
+        initialResendCooldownSeconds={initialResendCooldownSeconds}
       />
     </VerificationCodePage>
   );

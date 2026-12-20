@@ -811,36 +811,45 @@ export async function requestPasswordReset({ email }) {
  * token.
  */
 export async function verifyPasswordResetCode({ email, code }) {
-  const user = await findUserByEmail(email);
+  // Always perform both lookups in parallel.
+  const [user, verificationCode] = await Promise.all([
+    findUserByEmail(email),
+    findVerificationCode(email, VERIFICATION_CODE_PURPOSES.PASSWORD_RESET),
+  ]);
 
-  if (
-    !user ||
-    user.accountStatus !== ACCOUNT_STATUSES.ACTIVE ||
-    user.emailVerified !== true
-  ) {
+  const isEligibleUser =
+    user &&
+    user.accountStatus === ACCOUNT_STATUSES.ACTIVE &&
+    user.emailVerified === true;
+
+  const isValidCode = isValidVerificationCode(code);
+
+  const hasUsableCodeHash =
+    isEligibleUser &&
+    verificationCode &&
+    isStrictGenerationId(verificationCode.generationId) &&
+    typeof verificationCode.codeHash === "string" &&
+    verificationCode.codeHash.length > 0;
+
+  // Use a safe candidate for malformed direct Service calls.
+  const candidateCode = isValidCode ? code : "000000";
+
+  // Use the real hash only when both the account and code are eligible.
+  const comparisonHash =
+    hasUsableCodeHash && isValidCode
+      ? verificationCode.codeHash
+      : DUMMY_VERIFICATION_CODE_HASH;
+
+  // Always perform exactly one bcrypt comparison.
+  const codeMatches = await bcrypt.compare(candidateCode, comparisonHash);
+
+  // Reject missing or ineligible accounts after the comparison.
+  if (!isEligibleUser) {
     throw createInvalidPasswordResetCodeError();
   }
 
-  const verificationCode = await findVerificationCode(
-    user.email,
-    VERIFICATION_CODE_PURPOSES.PASSWORD_RESET
-  );
-
-  if (!verificationCode) {
-    throw createInvalidPasswordResetCodeError();
-  }
-
-  if (!isStrictGenerationId(verificationCode.generationId)) {
-    throw createInvalidPasswordResetCodeError();
-  }
-
-  if (!isValidVerificationCode(code)) {
-    throw createInvalidPasswordResetCodeError();
-  }
-
-  const codeMatches = await bcrypt.compare(code, verificationCode.codeHash);
-
-  if (!codeMatches) {
+  // Reject missing, malformed, or incorrect codes.
+  if (!hasUsableCodeHash || !isValidCode || !codeMatches) {
     throw createInvalidPasswordResetCodeError();
   }
 

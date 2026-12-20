@@ -153,8 +153,12 @@ export default function ResendCode({
       }
 
       // Handle a valid successful response.
-      if (result?.status === "success") {
-        startCountdown(cooldownSeconds);
+      if (
+        result?.status === "success" &&
+        Number.isSafeInteger(result.cooldownSeconds) &&
+        result.cooldownSeconds >= 0
+      ) {
+        startCountdown(result.cooldownSeconds);
         return;
       }
 

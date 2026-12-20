@@ -13,7 +13,7 @@ import { RESEND_VERIFICATION_CODE_COOLDOWN_SECONDS } from "@/constants/auth";
 
 export default function VerifyEmailForm({
   email,
-  emailSubmissionStatus = null,
+  initialResendCooldownSeconds = RESEND_VERIFICATION_CODE_COOLDOWN_SECONDS,
 }) {
   return (
     <VerificationCodeForm
@@ -26,11 +26,7 @@ export default function VerifyEmailForm({
       submitLoadingLabel="در حال تأیید..."
       ariaLabelledBy="verify-email-heading"
       resendCooldownSeconds={RESEND_VERIFICATION_CODE_COOLDOWN_SECONDS}
-      initialResendCooldownSeconds={
-        emailSubmissionStatus === "failed"
-          ? 0
-          : RESEND_VERIFICATION_CODE_COOLDOWN_SECONDS
-      }
+      initialResendCooldownSeconds={initialResendCooldownSeconds}
     />
   );
 }

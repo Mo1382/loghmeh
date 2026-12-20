@@ -31,6 +31,8 @@ import { getSingleFormDataValue } from "@/lib/form-data/get-single-form-data-val
 import AppError from "@/lib/errors/AppError";
 import { ERROR_CODES } from "@/constants/error-codes";
 
+import { PASSWORD_RESET_CODE_RESEND_COOLDOWN_SECONDS } from "@/constants/auth";
+
 /*
  * ============================================================================
  * Constants
@@ -115,7 +117,7 @@ export async function resendPasswordResetCodeAction(formData) {
     );
 
     // Enforce the minimum interval between password-reset requests.
-    await checkRateLimit({
+    const cooldownCheckResult = await checkRateLimit({
       limiter: forgotPasswordEmailCooldownLimiter,
       identifier: emailIdentifier,
     });
@@ -143,7 +145,12 @@ export async function resendPasswordResetCodeAction(formData) {
       );
     }
 
-    return createActionSuccessResponse(null, successMessage);
+    const cooldownSeconds = Math.min(
+      PASSWORD_RESET_CODE_RESEND_COOLDOWN_SECONDS,
+      Math.max(0, Math.ceil((cooldownCheckResult.reset - Date.now()) / 1000))
+    );
+
+    return createActionSuccessResponse({ cooldownSeconds }, successMessage);
   } catch (error) {
     return createActionErrorResponse(error);
   }

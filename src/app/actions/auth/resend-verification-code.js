@@ -31,6 +31,8 @@ import { getSingleFormDataValue } from "@/lib/form-data/get-single-form-data-val
 import AppError from "@/lib/errors/AppError";
 import { ERROR_CODES } from "@/constants/error-codes";
 
+import { RESEND_VERIFICATION_CODE_COOLDOWN_SECONDS } from "@/constants/auth";
+
 /*
  * ============================================================================
  * Constants
@@ -119,7 +121,7 @@ export async function resendVerificationCodeAction(formData) {
     );
 
     // Enforce the minimum interval between resend requests.
-    await checkRateLimit({
+    const cooldownCheckResult = await checkRateLimit({
       limiter: resendVerificationCodeEmailCooldownLimiter,
       identifier: emailIdentifier,
     });
@@ -135,9 +137,14 @@ export async function resendVerificationCodeAction(formData) {
     // Delegate code replacement and email submission to the Service.
     await resendVerificationCodeService({ email });
 
+    const cooldownSeconds = Math.min(
+      RESEND_VERIFICATION_CODE_COOLDOWN_SECONDS,
+      Math.max(0, Math.ceil((cooldownCheckResult.reset - Date.now()) / 1000))
+    );
+
     // Keep the public response independent of the Service result.
     return createActionSuccessResponse(
-      null,
+      { cooldownSeconds },
       RESEND_VERIFICATION_CODE_SUCCESS_MESSAGE
     );
   } catch (error) {

@@ -5,6 +5,7 @@ import { ERROR_CODES } from "@/constants/error-codes";
 import {
   checkMultipleRateLimits,
   checkRateLimit,
+  getRateLimitCooldownSeconds,
 } from "@/lib/rate-limit/rate-limit";
 
 const NOW = 1_800_000_000_000;
@@ -741,4 +742,206 @@ describe("checkMultipleRateLimits", () => {
       reset: NOW + 9_000,
     });
   });
+});
+
+describe("getRateLimitCooldownSeconds", () => {
+  const IDENTIFIER = "auth:verification:user-123";
+
+  it("returns zero when requests are still available", async () => {
+    const limiter = {
+      getRemaining: vi.fn().mockResolvedValue({
+        remaining: 1,
+        reset: NOW + 120_000,
+      }),
+    };
+
+    await expect(
+      getRateLimitCooldownSeconds({
+        limiter,
+        identifier: IDENTIFIER,
+      })
+    ).resolves.toBe(0);
+
+    expect(limiter.getRemaining).toHaveBeenCalledOnce();
+    expect(limiter.getRemaining).toHaveBeenCalledWith(IDENTIFIER);
+  });
+
+  it("calculates the remaining cooldown using the reset timestamp", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(NOW);
+
+    const limiter = {
+      getRemaining: vi.fn().mockResolvedValue({
+        remaining: 0,
+        reset: NOW + 1_500,
+      }),
+    };
+
+    await expect(
+      getRateLimitCooldownSeconds({
+        limiter,
+        identifier: IDENTIFIER,
+      })
+    ).resolves.toBe(2);
+
+    expect(limiter.getRemaining).toHaveBeenCalledOnce();
+  });
+
+  it("returns zero when the reset timestamp has already passed", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(NOW);
+
+    const limiter = {
+      getRemaining: vi.fn().mockResolvedValue({
+        remaining: 0,
+        reset: NOW - 1_000,
+      }),
+    };
+
+    await expect(
+      getRateLimitCooldownSeconds({
+        limiter,
+        identifier: IDENTIFIER,
+      })
+    ).resolves.toBe(0);
+  });
+
+  it("handles a negative remaining value", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(NOW);
+
+    const limiter = {
+      getRemaining: vi.fn().mockResolvedValue({
+        remaining: -1,
+        reset: NOW + 60_000,
+      }),
+    };
+
+    await expect(
+      getRateLimitCooldownSeconds({
+        limiter,
+        identifier: IDENTIFIER,
+      })
+    ).resolves.toBe(60);
+  });
+
+  it("does not consume a rate-limit token", async () => {
+    const limiter = {
+      limit: vi.fn(),
+      getRemaining: vi.fn().mockResolvedValue({
+        remaining: 0,
+        reset: NOW + 60_000,
+      }),
+    };
+
+    await getRateLimitCooldownSeconds({
+      limiter,
+      identifier: IDENTIFIER,
+    });
+
+    expect(limiter.getRemaining).toHaveBeenCalledOnce();
+    expect(limiter.limit).not.toHaveBeenCalled();
+  });
+
+  it("converts a rejected getRemaining call to a 503 AppError", async () => {
+    const limiterError = new Error("Redis connection failed");
+
+    const limiter = {
+      getRemaining: vi.fn().mockRejectedValue(limiterError),
+    };
+
+    const consoleErrorSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+
+    await expect(
+      getRateLimitCooldownSeconds({
+        limiter,
+        identifier: IDENTIFIER,
+      })
+    ).rejects.toMatchObject({
+      code: ERROR_CODES.RATE_LIMIT_UNAVAILABLE,
+      statusCode: 503,
+      details: {
+        reason: "remaining_lookup_failed",
+      },
+    });
+
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      "Rate limiter state lookup failed.",
+      limiterError
+    );
+  });
+
+  it.each([
+    ["undefined", undefined],
+    ["null", null],
+    ["an array", []],
+    ["an empty object", {}],
+    [
+      "a non-finite remaining value",
+      {
+        remaining: NaN,
+        reset: NOW + 60_000,
+      },
+    ],
+    [
+      "a non-finite reset value",
+      {
+        remaining: 0,
+        reset: Infinity,
+      },
+    ],
+    [
+      "a negative reset value",
+      {
+        remaining: 0,
+        reset: -1,
+      },
+    ],
+  ])("rejects %s as an invalid remaining response", async (_label, result) => {
+    const limiter = {
+      getRemaining: vi.fn().mockResolvedValue(result),
+    };
+
+    await expect(
+      getRateLimitCooldownSeconds({
+        limiter,
+        identifier: IDENTIFIER,
+      })
+    ).rejects.toMatchObject({
+      code: ERROR_CODES.RATE_LIMIT_UNAVAILABLE,
+      statusCode: 503,
+      details: {
+        reason: "invalid_remaining_response",
+      },
+    });
+  });
+
+  it.each([
+    ["a missing limiter", undefined],
+    ["a limiter without getRemaining()", {}],
+  ])("rejects %s", async (_label, limiter) => {
+    await expect(
+      getRateLimitCooldownSeconds({
+        limiter,
+        identifier: IDENTIFIER,
+      })
+    ).rejects.toThrow();
+  });
+
+  it.each([undefined, null, "", "   ", 123])(
+    "rejects an invalid identifier: %s",
+    async (identifier) => {
+      const limiter = {
+        getRemaining: vi.fn(),
+      };
+
+      await expect(
+        getRateLimitCooldownSeconds({
+          limiter,
+          identifier,
+        })
+      ).rejects.toThrow();
+
+      expect(limiter.getRemaining).not.toHaveBeenCalled();
+    }
+  );
 });

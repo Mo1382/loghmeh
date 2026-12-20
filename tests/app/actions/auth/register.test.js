@@ -11,6 +11,10 @@ const mocks = vi.hoisted(() => ({
   checkRateLimit: vi.fn(),
   registerIpLimiter: { name: "register-ip-limiter" },
   registerUser: vi.fn(),
+  createEmailIdentifier: vi.fn(),
+  resendVerificationCodeEmailCooldownLimiter: {
+    limit: vi.fn(),
+  },
 }));
 
 /*
@@ -29,10 +33,13 @@ vi.mock("@/lib/rate-limit/get-client-ip-address", () => ({
 
 vi.mock("@/lib/rate-limit/identifiers", () => ({
   createIpIdentifier: mocks.createIpIdentifier,
+  createEmailIdentifier: mocks.createEmailIdentifier,
 }));
 
 vi.mock("@/lib/rate-limit/policies", () => ({
   registerIpLimiter: mocks.registerIpLimiter,
+  resendVerificationCodeEmailCooldownLimiter:
+    mocks.resendVerificationCodeEmailCooldownLimiter,
 }));
 
 vi.mock("@/lib/rate-limit/rate-limit", () => ({
@@ -63,6 +70,8 @@ const RATE_LIMIT_UNAVAILABLE_MESSAGE =
 
 const INVALID_REQUEST_MESSAGE = "درخواست نامعتبر است.";
 const INTERNAL_SERVER_ERROR_MESSAGE = "خطای غیرمنتظره‌ای رخ داد.";
+
+const NOW = 1_800_000_000_000;
 
 /*
  * ============================================================================
@@ -160,6 +169,17 @@ beforeEach(() => {
   // Rate limit passes by default.
   mocks.checkRateLimit.mockResolvedValue({
     success: true,
+  });
+
+  mocks.createEmailIdentifier.mockReturnValue(
+    "mock-resend-verification-email-cooldown-identifier"
+  );
+
+  mocks.resendVerificationCodeEmailCooldownLimiter.limit.mockResolvedValue({
+    success: true,
+    remaining: 0,
+    limit: 1,
+    reset: NOW + 120_000,
   });
 
   // Registration succeeds by default.
@@ -680,6 +700,99 @@ describe("Successful registration", () => {
     });
 
     expect(mocks.registerUser).toHaveBeenCalledTimes(1);
+  });
+
+  it("initializes the resend cooldown after the verification email is accepted", async () => {
+    const response = await registerAction(createValidFormData());
+
+    expectRegisterSuccess(response, {
+      email: REGISTRATION_EMAIL,
+      emailSubmissionStatus: "accepted",
+    });
+
+    expect(mocks.createEmailIdentifier).toHaveBeenCalledWith(
+      "auth:resend-verification-code",
+      REGISTRATION_EMAIL
+    );
+
+    expect(
+      mocks.resendVerificationCodeEmailCooldownLimiter.limit
+    ).toHaveBeenCalledOnce();
+
+    expect(
+      mocks.resendVerificationCodeEmailCooldownLimiter.limit
+    ).toHaveBeenCalledWith(
+      "mock-resend-verification-email-cooldown-identifier"
+    );
+
+    expect(mocks.registerUser.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.resendVerificationCodeEmailCooldownLimiter.limit.mock
+        .invocationCallOrder[0]
+    );
+  });
+
+  it("does not initialize the resend cooldown when email submission fails", async () => {
+    mocks.registerUser.mockResolvedValueOnce({
+      user: {
+        email: REGISTRATION_EMAIL,
+      },
+      verificationEmailSubmissionAccepted: false,
+    });
+
+    const response = await registerAction(createValidFormData());
+
+    expectRegisterSuccess(response, {
+      email: REGISTRATION_EMAIL,
+      emailSubmissionStatus: "failed",
+    });
+
+    expect(mocks.createEmailIdentifier).not.toHaveBeenCalled();
+
+    expect(
+      mocks.resendVerificationCodeEmailCooldownLimiter.limit
+    ).not.toHaveBeenCalled();
+  });
+
+  it("keeps registration successful when the cooldown is already active", async () => {
+    mocks.resendVerificationCodeEmailCooldownLimiter.limit.mockResolvedValueOnce(
+      {
+        success: false,
+        remaining: 0,
+        limit: 1,
+        reset: NOW + 60_000,
+      }
+    );
+
+    const response = await registerAction(createValidFormData());
+
+    expectRegisterSuccess(response, {
+      email: REGISTRATION_EMAIL,
+      emailSubmissionStatus: "accepted",
+    });
+  });
+
+  it("keeps registration successful when cooldown initialization fails", async () => {
+    const limiterError = new Error("Redis connection failed");
+
+    const consoleErrorSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+
+    mocks.resendVerificationCodeEmailCooldownLimiter.limit.mockRejectedValueOnce(
+      limiterError
+    );
+
+    const response = await registerAction(createValidFormData());
+
+    expectRegisterSuccess(response, {
+      email: REGISTRATION_EMAIL,
+      emailSubmissionStatus: "accepted",
+    });
+
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      "Could not initialize email verification cooldown.",
+      limiterError
+    );
   });
 });
 

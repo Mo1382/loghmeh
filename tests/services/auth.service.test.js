@@ -635,10 +635,10 @@ describe("resendVerificationCode()", () => {
       user: null,
     },
     {
-      description: "a pending account whose email is already verified",
+      description: "a pending account",
       user: createUser({
         accountStatus: ACCOUNT_STATUSES.PENDING_VERIFICATION,
-        emailVerified: true,
+        emailVerified: false,
       }),
     },
     {
@@ -652,33 +652,46 @@ describe("resendVerificationCode()", () => {
       description: "a suspended account",
       user: createUser({
         accountStatus: ACCOUNT_STATUSES.SUSPENDED,
-        emailVerified: false,
       }),
     },
     {
       description: "a deactivated account",
       user: createUser({
         accountStatus: ACCOUNT_STATUSES.DEACTIVATED,
-        emailVerified: false,
       }),
     },
   ])(
-    "resolves with undefined without side effects for $description",
+    "performs a dummy bcrypt comparison for $description",
     async ({ user }) => {
       findUserByEmail.mockResolvedValue(user);
 
-      await expect(
-        resendVerificationCode({
+      findVerificationCode.mockResolvedValue(createVerificationCode());
+
+      await expectAppError(
+        verifyPasswordResetCode({
           email: "cook@example.com",
-        })
-      ).resolves.toBeUndefined();
+          code: "123456",
+        }),
+        ERROR_CODES.PASSWORD_RESET_CODE_INVALID,
+        400
+      );
 
       expect(findUserByEmail).toHaveBeenCalledOnce();
-      expect(findUserByEmail).toHaveBeenCalledWith("cook@example.com");
 
-      expectNoBcryptCalls();
-      expect(replaceVerificationCode).not.toHaveBeenCalled();
-      expect(sendVerificationCodeEmail).not.toHaveBeenCalled();
+      expect(findVerificationCode).toHaveBeenCalledOnce();
+
+      expect(findVerificationCode).toHaveBeenCalledWith(
+        "cook@example.com",
+        VERIFICATION_CODE_PURPOSES.PASSWORD_RESET
+      );
+
+      expect(bcryptCompare).toHaveBeenCalledOnce();
+
+      expect(bcryptCompare.mock.calls[0][0]).toBe("123456");
+
+      expect(bcryptCompare.mock.calls[0][1]).not.toBe(
+        "stored-verification-code-hash"
+      );
     }
   );
 
@@ -1612,17 +1625,78 @@ describe("requestPasswordReset()", () => {
 // verifyPasswordResetCode
 // ============================================================================
 
+// ============================================================================
+// verifyPasswordResetCode
+// ============================================================================
+
 describe("verifyPasswordResetCode()", () => {
+  const EMAIL = "cook@example.com";
+  const CODE = "123456";
+  const RESET_CODE_HASH = "stored-verification-code-hash";
+
+  /**
+   * Ensure both lookups happen before the bcrypt comparison.
+   */
+  function expectResetCodeLookups(email = EMAIL) {
+    expect(findUserByEmail).toHaveBeenCalledOnce();
+    expect(findUserByEmail).toHaveBeenCalledWith(email);
+
+    expect(findVerificationCode).toHaveBeenCalledOnce();
+    expect(findVerificationCode).toHaveBeenCalledWith(
+      email,
+      VERIFICATION_CODE_PURPOSES.PASSWORD_RESET
+    );
+
+    const compareOrder = bcryptCompare.mock.invocationCallOrder[0];
+
+    expect(findUserByEmail.mock.invocationCallOrder[0]).toBeLessThan(
+      compareOrder
+    );
+
+    expect(findVerificationCode.mock.invocationCallOrder[0]).toBeLessThan(
+      compareOrder
+    );
+  }
+
+  /**
+   * Ensure exactly one bcrypt comparison is performed.
+   */
+  function expectSingleResetCodeComparison(
+    candidateCode,
+    { useDummyHash = false } = {}
+  ) {
+    expect(bcryptCompare).toHaveBeenCalledOnce();
+    expect(bcryptHash).not.toHaveBeenCalled();
+
+    const [actualCode, actualHash] = bcryptCompare.mock.calls[0];
+
+    expect(actualCode).toBe(candidateCode);
+
+    if (useDummyHash) {
+      // The dummy hash must use the same bcrypt cost as real code hashes.
+      expect(actualHash).toMatch(/^\$2b\$10\$/);
+      expect(actualHash).not.toBe(RESET_CODE_HASH);
+    } else {
+      expect(actualHash).toBe(RESET_CODE_HASH);
+    }
+  }
+
+  /*
+   * --------------------------------------------------------------------------
+   * Ineligible accounts
+   * --------------------------------------------------------------------------
+   */
+
   it.each([
     {
       description: "a missing user",
       user: null,
     },
     {
-      description: "a pending account whose email is already verified",
+      description: "a pending account",
       user: createUser({
         accountStatus: ACCOUNT_STATUSES.PENDING_VERIFICATION,
-        emailVerified: true,
+        emailVerified: false,
       }),
     },
     {
@@ -1636,54 +1710,71 @@ describe("verifyPasswordResetCode()", () => {
       description: "a suspended account",
       user: createUser({
         accountStatus: ACCOUNT_STATUSES.SUSPENDED,
-        emailVerified: false,
       }),
     },
     {
       description: "a deactivated account",
       user: createUser({
         accountStatus: ACCOUNT_STATUSES.DEACTIVATED,
-        emailVerified: false,
       }),
     },
   ])(
-    "resolves with undefined without side effects for $description",
+    "performs a dummy bcrypt comparison for $description",
     async ({ user }) => {
       findUserByEmail.mockResolvedValue(user);
 
-      await expect(
-        resendVerificationCode({
-          email: "cook@example.com",
-        })
-      ).resolves.toBeUndefined();
+      // Even when the account is ineligible, the code lookup is performed.
+      findVerificationCode.mockResolvedValue(createVerificationCode());
 
-      expect(findUserByEmail).toHaveBeenCalledOnce();
-      expect(findUserByEmail).toHaveBeenCalledWith("cook@example.com");
+      await expectAppError(
+        verifyPasswordResetCode({
+          email: EMAIL,
+          code: CODE,
+        }),
+        ERROR_CODES.PASSWORD_RESET_CODE_INVALID,
+        400
+      );
 
-      expectNoBcryptCalls();
-      expect(replaceVerificationCode).not.toHaveBeenCalled();
-      expect(sendVerificationCodeEmail).not.toHaveBeenCalled();
+      expectResetCodeLookups();
+
+      expectSingleResetCodeComparison(CODE, {
+        useDummyHash: true,
+      });
+
+      expect(consumeVerificationCode).not.toHaveBeenCalled();
+      expect(withTransaction).not.toHaveBeenCalled();
     }
   );
 
-  it("rejects password reset when no verification code exists", async () => {
+  /*
+   * --------------------------------------------------------------------------
+   * Missing and malformed verification codes
+   * --------------------------------------------------------------------------
+   */
+
+  it("performs a dummy comparison when no verification code exists", async () => {
     findUserByEmail.mockResolvedValue(createUser());
     findVerificationCode.mockResolvedValue(null);
 
     await expectAppError(
       verifyPasswordResetCode({
-        email: "cook@example.com",
-        code: "123456",
+        email: EMAIL,
+        code: CODE,
       }),
       ERROR_CODES.PASSWORD_RESET_CODE_INVALID,
       400
     );
 
-    expect(findVerificationCode).toHaveBeenCalledOnce();
-    expect(bcryptCompare).not.toHaveBeenCalled();
+    expectResetCodeLookups();
+
+    expectSingleResetCodeComparison(CODE, {
+      useDummyHash: true,
+    });
+
+    expect(consumeVerificationCode).not.toHaveBeenCalled();
   });
 
-  it("rejects a reset code with an invalid generation ID", async () => {
+  it("performs a dummy comparison when the generation ID is invalid", async () => {
     findUserByEmail.mockResolvedValue(createUser());
 
     findVerificationCode.mockResolvedValue(
@@ -1694,14 +1785,20 @@ describe("verifyPasswordResetCode()", () => {
 
     await expectAppError(
       verifyPasswordResetCode({
-        email: "cook@example.com",
-        code: "123456",
+        email: EMAIL,
+        code: CODE,
       }),
-      ERROR_CODES.PASSWORD_RESET_CODE_INVALID
+      ERROR_CODES.PASSWORD_RESET_CODE_INVALID,
+      400
     );
 
-    expect(findVerificationCode).toHaveBeenCalledOnce();
-    expect(bcryptCompare).not.toHaveBeenCalled();
+    expectResetCodeLookups();
+
+    expectSingleResetCodeComparison(CODE, {
+      useDummyHash: true,
+    });
+
+    expect(consumeVerificationCode).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -1725,29 +1822,35 @@ describe("verifyPasswordResetCode()", () => {
       description: "a non-string value",
       code: null,
     },
-  ])(
-    "rejects $description without comparing the code or issuing a reset token",
-    async ({ code }) => {
-      findUserByEmail.mockResolvedValue(createUser());
+  ])("performs a dummy comparison for $description", async ({ code }) => {
+    findUserByEmail.mockResolvedValue(createUser());
+    findVerificationCode.mockResolvedValue(createVerificationCode());
 
-      await expectAppError(
-        verifyPasswordResetCode({
-          email: "cook@example.com",
-          code,
-        }),
-        ERROR_CODES.PASSWORD_RESET_CODE_INVALID,
-        400
-      );
+    await expectAppError(
+      verifyPasswordResetCode({
+        email: EMAIL,
+        code,
+      }),
+      ERROR_CODES.PASSWORD_RESET_CODE_INVALID,
+      400
+    );
 
-      expect(findVerificationCode).toHaveBeenCalledOnce();
-      expect(findVerificationCode).toHaveBeenCalledWith(
-        "cook@example.com",
-        VERIFICATION_CODE_PURPOSES.PASSWORD_RESET
-      );
+    expectResetCodeLookups();
 
-      expect(bcryptCompare).not.toHaveBeenCalled();
-    }
-  );
+    // Malformed input must never be compared against the real stored hash.
+    expectSingleResetCodeComparison("000000", {
+      useDummyHash: true,
+    });
+
+    expect(consumeVerificationCode).not.toHaveBeenCalled();
+    expect(withTransaction).not.toHaveBeenCalled();
+  });
+
+  /*
+   * --------------------------------------------------------------------------
+   * Incorrect and expired codes
+   * --------------------------------------------------------------------------
+   */
 
   it("rejects a validly formatted but incorrect reset code", async () => {
     findUserByEmail.mockResolvedValue(createUser());
@@ -1757,13 +1860,19 @@ describe("verifyPasswordResetCode()", () => {
 
     await expectAppError(
       verifyPasswordResetCode({
-        email: "cook@example.com",
-        code: "123456",
+        email: EMAIL,
+        code: CODE,
       }),
-      ERROR_CODES.PASSWORD_RESET_CODE_INVALID
+      ERROR_CODES.PASSWORD_RESET_CODE_INVALID,
+      400
     );
 
-    expect(bcryptCompare).toHaveBeenCalledOnce();
+    expectResetCodeLookups();
+
+    expectSingleResetCodeComparison(CODE);
+
+    expect(consumeVerificationCode).not.toHaveBeenCalled();
+    expect(withTransaction).not.toHaveBeenCalled();
   });
 
   it("rejects an expired reset code after verifying its hash", async () => {
@@ -1779,17 +1888,26 @@ describe("verifyPasswordResetCode()", () => {
 
     await expectAppError(
       verifyPasswordResetCode({
-        email: "cook@example.com",
-        code: "123456",
+        email: EMAIL,
+        code: CODE,
       }),
-      ERROR_CODES.PASSWORD_RESET_CODE_EXPIRED
+      ERROR_CODES.PASSWORD_RESET_CODE_EXPIRED,
+      400
     );
 
-    expect(bcryptCompare).toHaveBeenCalledWith(
-      "123456",
-      "stored-verification-code-hash"
-    );
+    expectResetCodeLookups();
+
+    expectSingleResetCodeComparison(CODE);
+
+    expect(consumeVerificationCode).not.toHaveBeenCalled();
+    expect(withTransaction).not.toHaveBeenCalled();
   });
+
+  /*
+   * --------------------------------------------------------------------------
+   * Session version validation
+   * --------------------------------------------------------------------------
+   */
 
   it.each([
     {
@@ -1827,19 +1945,18 @@ describe("verifyPasswordResetCode()", () => {
 
       await expectAppError(
         verifyPasswordResetCode({
-          email: "cook@example.com",
-          code: "123456",
+          email: EMAIL,
+          code: CODE,
         }),
         ERROR_CODES.PASSWORD_RESET_CODE_INVALID,
         400
       );
 
-      expect(bcryptCompare).toHaveBeenCalledWith(
-        "123456",
-        "stored-verification-code-hash"
-      );
+      expectResetCodeLookups();
 
-      expect(bcryptCompare).toHaveBeenCalledOnce();
+      expectSingleResetCodeComparison(CODE);
+
+      expect(consumeVerificationCode).not.toHaveBeenCalled();
     }
   );
 
@@ -1856,20 +1973,25 @@ describe("verifyPasswordResetCode()", () => {
 
     await expectAppError(
       verifyPasswordResetCode({
-        email: "cook@example.com",
-        code: "123456",
+        email: EMAIL,
+        code: CODE,
       }),
       ERROR_CODES.SESSION_VERSION_LIMIT_REACHED,
       409
     );
 
-    expect(bcryptCompare).toHaveBeenCalledWith(
-      "123456",
-      "stored-verification-code-hash"
-    );
+    expectResetCodeLookups();
 
-    expect(bcryptCompare).toHaveBeenCalledOnce();
+    expectSingleResetCodeComparison(CODE);
+
+    expect(consumeVerificationCode).not.toHaveBeenCalled();
   });
+
+  /*
+   * --------------------------------------------------------------------------
+   * Successful verification
+   * --------------------------------------------------------------------------
+   */
 
   it("verifies a valid reset code and returns a signed reset token", async () => {
     findUserByEmail.mockResolvedValue(createUser());
@@ -1878,25 +2000,20 @@ describe("verifyPasswordResetCode()", () => {
     bcryptCompare.mockResolvedValue(true);
 
     const result = await verifyPasswordResetCode({
-      email: "cook@example.com",
-      code: "123456",
+      email: EMAIL,
+      code: CODE,
     });
 
-    expect(bcryptCompare).toHaveBeenCalledWith(
-      "123456",
-      "stored-verification-code-hash"
-    );
+    expectResetCodeLookups();
+
+    expectSingleResetCodeComparison(CODE);
 
     expect(result.resetToken).toEqual(expect.any(String));
     expect(result.resetToken).toContain(".");
 
-    expect(findVerificationCode).toHaveBeenCalledOnce();
-    expect(findVerificationCode).toHaveBeenCalledWith(
-      "cook@example.com",
-      VERIFICATION_CODE_PURPOSES.PASSWORD_RESET
-    );
-    expect(bcryptCompare).toHaveBeenCalledOnce();
+    // The code is consumed later, during resetPassword().
     expect(consumeVerificationCode).not.toHaveBeenCalled();
+    expect(withTransaction).not.toHaveBeenCalled();
   });
 });
 
