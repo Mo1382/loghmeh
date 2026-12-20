@@ -101,7 +101,7 @@ export default function VerificationCodeForm({
   resendAction,
   successPath,
   backPath,
-  submitLabel = "تأیید کد",
+  submitLabel = "تأیید",
   submitLoadingLabel = "در حال بررسی...",
   ariaLabelledBy,
   resendCooldownSeconds,
@@ -301,7 +301,11 @@ export default function VerificationCodeForm({
       onSubmit={handleSubmit(onSubmit)}
       aria-labelledby={ariaLabelledBy}
       aria-label={ariaLabelledBy ? undefined : "فرم تأیید کد"}
-      className="mt-26 flex w-full flex-col"
+      className="
+  mt-[40px] flex w-full flex-col
+  md:mt-[46px]
+  lg:mt-[32px]
+"
     >
       {/* Verification Code Input */}
 
@@ -338,10 +342,12 @@ export default function VerificationCodeForm({
       <div
         dir="rtl"
         className="
-          mt-28 grid w-full shrink-0
-          grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]
-          items-center
-        "
+    mt-[70px] grid w-full shrink-0
+    grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]
+    items-center
+    md:mt-[76px]
+    lg:mt-[74px]
+  "
       >
         {/* Submit Button */}
 

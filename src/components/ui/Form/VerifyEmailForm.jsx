@@ -22,7 +22,7 @@ export default function VerifyEmailForm({
       resendAction={resendVerificationCodeAction}
       successPath="/login"
       backPath="/register"
-      submitLabel="تأیید ایمیل"
+      submitLabel="تأیید"
       submitLoadingLabel="در حال تأیید..."
       ariaLabelledBy="verify-email-heading"
       resendCooldownSeconds={RESEND_VERIFICATION_CODE_COOLDOWN_SECONDS}

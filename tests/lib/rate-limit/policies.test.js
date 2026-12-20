@@ -1,10 +1,7 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import * as policies from "@/lib/rate-limit/policies";
 
-import {
-  RESEND_VERIFICATION_CODE_COOLDOWN_SECONDS,
-  PASSWORD_RESET_CODE_RESEND_COOLDOWN_SECONDS,
-} from "@/constants/auth";
+import { RESEND_VERIFICATION_CODE_COOLDOWN_SECONDS } from "@/constants/auth";
 
 const { RatelimitMock, slidingWindowMock, redisMock } = vi.hoisted(() => {
   const redisMock = { __mockRedis: true };

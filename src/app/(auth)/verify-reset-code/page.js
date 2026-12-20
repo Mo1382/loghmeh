@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-import { LockIcon } from "@/components/icons";
+import { RefreshIcon } from "@/components/icons";
 
 import VerificationCodePage from "@/components/ui/Auth/VerificationCodePage";
 import VerifyResetCodeForm from "@/components/ui/Form/VerifyResetCodeForm";
@@ -37,8 +37,8 @@ export default async function VerifyResetCodePage({ searchParams }) {
 
   return (
     <VerificationCodePage
-      title="تأیید کد بازیابی رمز عبور"
-      icon={LockIcon}
+      title="بازیابی رمز عبور"
+      icon={RefreshIcon}
       headingId="verify-reset-code-heading"
       email={email}
     >

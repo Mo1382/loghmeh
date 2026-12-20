@@ -19,7 +19,7 @@ export default function VerifyResetCodeForm({ email }) {
       resendAction={resendPasswordResetCodeAction}
       successPath="/reset-password"
       backPath="/forgot-password"
-      submitLabel="تأیید کد"
+      submitLabel="تأیید"
       submitLoadingLabel="در حال بررسی..."
       ariaLabelledBy="verify-reset-code-heading"
       resendCooldownSeconds={PASSWORD_RESET_CODE_RESEND_COOLDOWN_SECONDS}

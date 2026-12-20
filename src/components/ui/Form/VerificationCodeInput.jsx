@@ -7,7 +7,7 @@ import FormErrorMessage from "../Auth/FormErrorMessage";
 
 import { normalizeDigits } from "@/lib/normalization/normalizeDigits";
 
-/*
+/**
  * ============================================================================
  * Constants
  * ============================================================================
@@ -19,14 +19,14 @@ const NUM_INPUTS = 6;
 const ACCEPTED_DIGITS_PATTERN = /^[0-9۰-۹٠-٩]+$/;
 
 const labelClassName =
-  "mb-14 block text-right text-15 font-medium text-neutral-8 md:mb-16 md:text-17 lg:text-18";
+  "mb-[16px] block text-right text-15 font-medium text-neutral-8 md:mb-[18px] md:text-17 lg:mb-[20px] lg:text-18";
 
 const inputClassName =
   "h-[42px] w-[42px] rounded-[10px] border border-neutral-5 bg-neutral-1 text-center text-18 font-regular tabular-nums text-neutral-8 transition-colors md:h-[64px] md:w-[64px] md:rounded-xl md:text-25 lg:h-[73px] lg:w-[73px] lg:text-28 lg:font-medium";
 
-const containerClassName = "flex w-fit flex-row gap-14 md:gap-20 lg:gap-24";
+const slotsClassName = "flex w-fit flex-row gap-14 md:gap-20 lg:gap-24";
 
-/*
+/**
  * ============================================================================
  * Helpers
  * ============================================================================
@@ -53,13 +53,13 @@ function transformPastedCode(value) {
   return digits.length <= NUM_INPUTS ? digits : "x";
 }
 
-/*
+/**
  * ============================================================================
- * VerifyCode
+ * VerificationCodeInput
  * ============================================================================
  */
 
-export default function VerifyCode({
+export default function VerificationCodeInput({
   id,
   name = "code",
   value = "",
@@ -82,7 +82,7 @@ export default function VerifyCode({
   // Keep the controlled value normalized and limited to six English digits.
   const normalizedValue = normalizeCode(value);
 
-  /*
+  /**
    * --------------------------------------------------------------------------
    * Handlers
    * --------------------------------------------------------------------------
@@ -92,7 +92,7 @@ export default function VerifyCode({
     onChange(normalizeCode(nextValue));
   }
 
-  /*
+  /**
    * --------------------------------------------------------------------------
    * Render
    * --------------------------------------------------------------------------
@@ -123,9 +123,9 @@ export default function VerifyCode({
         aria-labelledby={labelId}
         aria-invalid={hasError}
         aria-describedby={hasError ? errorId : undefined}
-        containerClassName="group flex w-fit items-center"
+        containerClassName="group flex w-full items-center justify-center"
         render={({ slots }) => (
-          <div dir="ltr" aria-hidden="true" className={containerClassName}>
+          <div dir="ltr" aria-hidden="true" className={slotsClassName}>
             {slots.map((slot, index) => {
               const { char, isActive, hasFakeCaret } = slot;
 

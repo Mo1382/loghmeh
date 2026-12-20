@@ -3,7 +3,8 @@ const RefreshIcon = ({ className }) => (
     xmlns="http://www.w3.org/2000/svg"
     fill="none"
     viewBox="0 0 40 40"
-    className={className}
+    className={`stroke-[1.667] ${className ?? ""}`}
+    aria-hidden="true"
   >
     <path
       stroke="currentColor"
@@ -11,6 +12,7 @@ const RefreshIcon = ({ className }) => (
       strokeLinejoin="round"
       d="M38.333 6.667v10h-10M1.667 33.333v-10h10"
     />
+
     <path
       stroke="currentColor"
       strokeLinecap="round"
@@ -19,4 +21,5 @@ const RefreshIcon = ({ className }) => (
     />
   </svg>
 );
+
 export default RefreshIcon;
