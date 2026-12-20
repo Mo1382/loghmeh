@@ -864,6 +864,7 @@ describe("getRateLimitCooldownSeconds", () => {
       },
     });
 
+    expect(consoleErrorSpy).toHaveBeenCalledOnce();
     expect(consoleErrorSpy).toHaveBeenCalledWith(
       "Rate limiter state lookup failed.",
       limiterError
@@ -901,6 +902,10 @@ describe("getRateLimitCooldownSeconds", () => {
       getRemaining: vi.fn().mockResolvedValue(result),
     };
 
+    const consoleErrorSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+
     await expect(
       getRateLimitCooldownSeconds({
         limiter,
@@ -913,6 +918,20 @@ describe("getRateLimitCooldownSeconds", () => {
         reason: "invalid_remaining_response",
       },
     });
+
+    expect(limiter.getRemaining).toHaveBeenCalledOnce();
+    expect(limiter.getRemaining).toHaveBeenCalledWith(IDENTIFIER);
+
+    expect(consoleErrorSpy).toHaveBeenCalledOnce();
+
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      "Rate limiter returned an invalid remaining response.",
+      {
+        hasResult: result !== null && result !== undefined,
+        remaining: result?.remaining,
+        reset: result?.reset,
+      }
+    );
   });
 
   it.each([

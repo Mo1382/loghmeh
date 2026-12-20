@@ -167,6 +167,12 @@ export async function getRateLimitCooldownSeconds({ limiter, identifier }) {
     result.reset >= 0;
 
   if (!isValidResult) {
+    console.error("Rate limiter returned an invalid remaining response.", {
+      hasResult: result !== null && result !== undefined,
+      remaining: result?.remaining,
+      reset: result?.reset,
+    });
+
     throw createRateLimitUnavailableError("invalid_remaining_response");
   }
 

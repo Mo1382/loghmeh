@@ -635,10 +635,10 @@ describe("resendVerificationCode()", () => {
       user: null,
     },
     {
-      description: "a pending account",
+      description: "a pending account whose email is already verified",
       user: createUser({
         accountStatus: ACCOUNT_STATUSES.PENDING_VERIFICATION,
-        emailVerified: false,
+        emailVerified: true,
       }),
     },
     {
@@ -652,46 +652,33 @@ describe("resendVerificationCode()", () => {
       description: "a suspended account",
       user: createUser({
         accountStatus: ACCOUNT_STATUSES.SUSPENDED,
+        emailVerified: false,
       }),
     },
     {
       description: "a deactivated account",
       user: createUser({
         accountStatus: ACCOUNT_STATUSES.DEACTIVATED,
+        emailVerified: false,
       }),
     },
   ])(
-    "performs a dummy bcrypt comparison for $description",
+    "resolves with undefined without side effects for $description",
     async ({ user }) => {
       findUserByEmail.mockResolvedValue(user);
 
-      findVerificationCode.mockResolvedValue(createVerificationCode());
-
-      await expectAppError(
-        verifyPasswordResetCode({
+      await expect(
+        resendVerificationCode({
           email: "cook@example.com",
-          code: "123456",
-        }),
-        ERROR_CODES.PASSWORD_RESET_CODE_INVALID,
-        400
-      );
+        })
+      ).resolves.toBeUndefined();
 
       expect(findUserByEmail).toHaveBeenCalledOnce();
+      expect(findUserByEmail).toHaveBeenCalledWith("cook@example.com");
 
-      expect(findVerificationCode).toHaveBeenCalledOnce();
-
-      expect(findVerificationCode).toHaveBeenCalledWith(
-        "cook@example.com",
-        VERIFICATION_CODE_PURPOSES.PASSWORD_RESET
-      );
-
-      expect(bcryptCompare).toHaveBeenCalledOnce();
-
-      expect(bcryptCompare.mock.calls[0][0]).toBe("123456");
-
-      expect(bcryptCompare.mock.calls[0][1]).not.toBe(
-        "stored-verification-code-hash"
-      );
+      expectNoBcryptCalls();
+      expect(replaceVerificationCode).not.toHaveBeenCalled();
+      expect(sendVerificationCodeEmail).not.toHaveBeenCalled();
     }
   );
 
@@ -1625,10 +1612,6 @@ describe("requestPasswordReset()", () => {
 // verifyPasswordResetCode
 // ============================================================================
 
-// ============================================================================
-// verifyPasswordResetCode
-// ============================================================================
-
 describe("verifyPasswordResetCode()", () => {
   const EMAIL = "cook@example.com";
   const CODE = "123456";
@@ -1716,6 +1699,13 @@ describe("verifyPasswordResetCode()", () => {
       description: "a deactivated account",
       user: createUser({
         accountStatus: ACCOUNT_STATUSES.DEACTIVATED,
+      }),
+    },
+    {
+      description: "a pending account whose email is already verified",
+      user: createUser({
+        accountStatus: ACCOUNT_STATUSES.PENDING_VERIFICATION,
+        emailVerified: true,
       }),
     },
   ])(

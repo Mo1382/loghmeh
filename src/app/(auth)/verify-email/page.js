@@ -2,6 +2,8 @@ import { redirect } from "next/navigation";
 
 import { MailIcon } from "@/components/icons";
 
+import { ERROR_CODES } from "@/constants/error-codes";
+
 import VerificationCodePage from "@/components/ui/Auth/VerificationCodePage";
 import VerifyEmailForm from "@/components/ui/Form/VerifyEmailForm";
 
@@ -57,7 +59,12 @@ export default async function VerifyEmailPage({ searchParams }) {
       identifier: createEmailIdentifier("auth:resend-verification-code", email),
     });
   } catch (error) {
-    console.error("Could not read email verification resend cooldown.", error);
+    if (error?.code !== ERROR_CODES.RATE_LIMIT_UNAVAILABLE) {
+      console.error(
+        "Could not read email verification resend cooldown.",
+        error
+      );
+    }
   }
 
   return (

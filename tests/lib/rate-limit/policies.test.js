@@ -1,9 +1,17 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import * as policies from "@/lib/rate-limit/policies";
 
-import { RESEND_VERIFICATION_CODE_COOLDOWN_SECONDS } from "@/constants/auth";
+import {
+  RESEND_VERIFICATION_CODE_COOLDOWN_SECONDS,
+  PASSWORD_RESET_CODE_RESEND_COOLDOWN_SECONDS,
+} from "@/constants/auth";
 
-const { RatelimitMock, slidingWindowMock, redisMock } = vi.hoisted(() => {
+const {
+  RatelimitMock,
+  slidingWindowMock,
+  redisMock,
+  createCooldownLimiterMock,
+} = vi.hoisted(() => {
   const redisMock = { __mockRedis: true };
 
   const slidingWindowMock = vi.fn((requests, window) => ({
@@ -16,9 +24,22 @@ const { RatelimitMock, slidingWindowMock, redisMock } = vi.hoisted(() => {
     Object.assign(this, options);
   });
 
+  const createCooldownLimiterMock = vi.fn(({ name, cooldownSeconds }) => ({
+    type: "cooldown",
+    name,
+    cooldownSeconds,
+    limit: vi.fn(),
+    getRemaining: vi.fn(),
+  }));
+
   RatelimitMock.slidingWindow = slidingWindowMock;
 
-  return { RatelimitMock, slidingWindowMock, redisMock };
+  return {
+    RatelimitMock,
+    slidingWindowMock,
+    redisMock,
+    createCooldownLimiterMock,
+  };
 });
 
 vi.mock("@upstash/ratelimit", () => ({
@@ -27,6 +48,10 @@ vi.mock("@upstash/ratelimit", () => ({
 
 vi.mock("@/lib/rate-limit/redis", () => ({
   redis: redisMock,
+}));
+
+vi.mock("@/lib/rate-limit/cooldown-limiter", () => ({
+  createCooldownLimiter: createCooldownLimiterMock,
 }));
 
 const POLICY_CASES = [
@@ -80,12 +105,6 @@ const POLICY_CASES = [
     window: "10 m",
   },
   {
-    exportName: "resendVerificationCodeEmailCooldownLimiter",
-    name: "auth:resend-verification-code:email-cooldown",
-    requests: 1,
-    window: `${RESEND_VERIFICATION_CODE_COOLDOWN_SECONDS} s`,
-  },
-  {
     exportName: "forgotPasswordIpLimiter",
     name: "auth:forgot-password:ip",
     requests: 3,
@@ -96,12 +115,6 @@ const POLICY_CASES = [
     name: "auth:forgot-password:email",
     requests: 3,
     window: "10 m",
-  },
-  {
-    exportName: "forgotPasswordEmailCooldownLimiter",
-    name: "auth:forgot-password:email-cooldown",
-    requests: 1,
-    window: "120 s",
   },
   {
     exportName: "verifyPasswordResetLimiter",
@@ -175,23 +188,40 @@ const POLICY_CASES = [
   },
 ];
 
+const COOLDOWN_POLICY_CASES = [
+  {
+    exportName: "resendVerificationCodeEmailCooldownLimiter",
+    name: "auth:resend-verification-code:email-cooldown",
+    cooldownSeconds: RESEND_VERIFICATION_CODE_COOLDOWN_SECONDS,
+  },
+  {
+    exportName: "forgotPasswordEmailCooldownLimiter",
+    name: "auth:forgot-password:email-cooldown",
+    cooldownSeconds: PASSWORD_RESET_CODE_RESEND_COOLDOWN_SECONDS,
+  },
+];
+
 /**
  * Preserve the initialization calls before clearMocks clears mock history
  * between individual tests.
  */
 let ratelimitConstructorCalls = [];
 let slidingWindowCalls = [];
+let cooldownLimiterCalls = [];
 
 beforeAll(() => {
   ratelimitConstructorCalls = [...RatelimitMock.mock.calls];
   slidingWindowCalls = [...slidingWindowMock.mock.calls];
+  cooldownLimiterCalls = [...createCooldownLimiterMock.mock.calls];
 });
 
 describe("policies.js", () => {
   it("exports exactly the expected rate-limit policies", () => {
-    expect(Object.keys(policies).sort()).toEqual(
-      POLICY_CASES.map(({ exportName }) => exportName).sort()
+    const expectedExports = [...POLICY_CASES, ...COOLDOWN_POLICY_CASES].map(
+      ({ exportName }) => exportName
     );
+
+    expect(Object.keys(policies).sort()).toEqual(expectedExports.sort());
   });
 
   it.each(POLICY_CASES)(
@@ -213,17 +243,44 @@ describe("policies.js", () => {
     }
   );
 
-  it("creates one Ratelimit instance and one sliding-window limiter per policy", () => {
+  it.each(COOLDOWN_POLICY_CASES)(
+    "configures $exportName with the dedicated cooldown limiter",
+    ({ exportName, name, cooldownSeconds }) => {
+      const policy = policies[exportName];
+
+      expect(policy).toMatchObject({
+        type: "cooldown",
+        name,
+        cooldownSeconds,
+      });
+
+      expect(policy.limit).toEqual(expect.any(Function));
+      expect(policy.getRemaining).toEqual(expect.any(Function));
+    }
+  );
+
+  it("creates the expected limiter implementation for every policy", () => {
     expect(ratelimitConstructorCalls).toHaveLength(POLICY_CASES.length);
 
     expect(slidingWindowCalls).toHaveLength(POLICY_CASES.length);
+
+    expect(cooldownLimiterCalls).toHaveLength(COOLDOWN_POLICY_CASES.length);
+
+    expect(cooldownLimiterCalls).toEqual(
+      COOLDOWN_POLICY_CASES.map(({ name, cooldownSeconds }) => [
+        {
+          name,
+          cooldownSeconds,
+        },
+      ])
+    );
   });
 
-  it("uses a unique prefix for every policy", () => {
-    const prefixes = ratelimitConstructorCalls.map(
-      ([options]) => options.prefix
+  it("uses a unique name for every policy", () => {
+    const names = [...POLICY_CASES, ...COOLDOWN_POLICY_CASES].map(
+      ({ name }) => name
     );
 
-    expect(new Set(prefixes).size).toBe(POLICY_CASES.length);
+    expect(new Set(names).size).toBe(names.length);
   });
 });

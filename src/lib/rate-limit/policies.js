@@ -7,6 +7,8 @@ import {
   PASSWORD_RESET_CODE_RESEND_COOLDOWN_SECONDS,
 } from "@/constants/auth";
 
+import { createCooldownLimiter } from "./cooldown-limiter";
+
 // const DEFAULT_RATE_LIMIT_TIMEOUT_MS = 1_500;
 const DEFAULT_RATE_LIMIT_TIMEOUT_MS = 5_000;
 
@@ -14,11 +16,12 @@ function createLimiter({
   name,
   requests,
   window,
+  limiter,
   timeout = DEFAULT_RATE_LIMIT_TIMEOUT_MS,
 }) {
   return new Ratelimit({
     redis,
-    limiter: Ratelimit.slidingWindow(requests, window),
+    limiter: limiter ?? Ratelimit.slidingWindow(requests, window),
     prefix: `loghmeh:${name}`,
     analytics: true,
     timeout,
@@ -76,16 +79,16 @@ export const resendVerificationCodeEmailLimiter = createLimiter({
   window: "10 m",
 });
 
-export const resendVerificationCodeEmailCooldownLimiter = createLimiter({
-  name: "auth:resend-verification-code:email-cooldown",
-  requests: 1,
-  window: `${RESEND_VERIFICATION_CODE_COOLDOWN_SECONDS} s`,
-});
+export const resendVerificationCodeEmailCooldownLimiter = createCooldownLimiter(
+  {
+    name: "auth:resend-verification-code:email-cooldown",
+    cooldownSeconds: RESEND_VERIFICATION_CODE_COOLDOWN_SECONDS,
+  }
+);
 
-export const forgotPasswordEmailCooldownLimiter = createLimiter({
+export const forgotPasswordEmailCooldownLimiter = createCooldownLimiter({
   name: "auth:forgot-password:email-cooldown",
-  requests: 1,
-  window: `${PASSWORD_RESET_CODE_RESEND_COOLDOWN_SECONDS} s`,
+  cooldownSeconds: PASSWORD_RESET_CODE_RESEND_COOLDOWN_SECONDS,
 });
 
 export const forgotPasswordIpLimiter = createLimiter({

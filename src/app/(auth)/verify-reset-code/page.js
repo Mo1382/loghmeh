@@ -15,6 +15,8 @@ import { createEmailIdentifier } from "@/lib/rate-limit/identifiers";
 
 import { getRateLimitCooldownSeconds } from "@/lib/rate-limit/rate-limit";
 
+import { ERROR_CODES } from "@/constants/error-codes";
+
 /*
  * ============================================================================
  * Metadata
@@ -52,7 +54,9 @@ export default async function VerifyResetCodePage({ searchParams }) {
       identifier: createEmailIdentifier("auth:forgot-password", email),
     });
   } catch (error) {
-    console.error("Could not read password reset resend cooldown.", error);
+    if (error?.code !== ERROR_CODES.RATE_LIMIT_UNAVAILABLE) {
+      console.error("Could not read password reset resend cooldown.", error);
+    }
   }
 
   return (
