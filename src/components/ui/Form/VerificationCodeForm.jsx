@@ -12,6 +12,7 @@ import AuthSubmitButton from "@/components/ui/Buttons/AuthSubmitButton";
 
 import ResendCode from "./ResendCode";
 import VerificationCodeInput from "./VerificationCodeInput";
+import BackBtn from "@/components/ui/Buttons/BackBtn";
 
 import { clearNonPersistentRootError } from "@/utils/clear-non-persistent-root-error";
 import { getFirstErrorMessage } from "@/utils/get-first-error-message";
@@ -99,6 +100,7 @@ export default function VerificationCodeForm({
   submitAction,
   resendAction,
   successPath,
+  backPath,
   submitLabel = "تأیید کد",
   submitLoadingLabel = "در حال بررسی...",
   ariaLabelledBy,
@@ -331,46 +333,70 @@ export default function VerificationCodeForm({
         </div>
       ) : null}
 
-      {/* Resend Code */}
+      {/* Form Actions */}
 
-      <div className="mt-24 flex w-full shrink-0 flex-col items-start">
-        <ResendCode
-          onResend={isSubmitting ? undefined : handleResend}
-          onError={handleResendError}
-          cooldownSeconds={resendCooldownSeconds}
-          initialCooldownSeconds={initialResendCooldownSeconds}
-        />
+      <div
+        dir="rtl"
+        className="
+          mt-28 grid w-full shrink-0
+          grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]
+          items-center
+        "
+      >
+        {/* Submit Button */}
+
+        <div className="justify-self-start">
+          <AuthSubmitButton
+            label={submitLabel}
+            loadingLabel={submitLoadingLabel}
+            isLoading={isSubmitting}
+            disabled={isResending}
+          />
+        </div>
+
+        {/* Resend Code and Countdown */}
+
+        <div className="justify-self-center">
+          <ResendCode
+            onResend={isSubmitting ? undefined : handleResend}
+            onError={handleResendError}
+            cooldownSeconds={resendCooldownSeconds}
+            initialCooldownSeconds={initialResendCooldownSeconds}
+          />
+        </div>
+
+        {/* Back Button */}
+
+        <div className="justify-self-end">
+          <BackBtn
+            onClick={() => router.replace(backPath)}
+            disabled={isSubmitting || isResending}
+          />
+        </div>
+
+        {/* Resend Success Message */}
 
         {resendMessage ? (
           <p
             role="status"
             className="
-      mt-12 w-full text-right
-      text-12 leading-18 text-neutral-7
-      md:text-13 md:leading-5
-      lg:text-14 lg:leading-21
-    "
+              col-span-3 mt-12 w-full text-right
+              text-12 leading-18 text-neutral-7
+              md:text-13 md:leading-5
+              lg:text-14 lg:leading-21
+            "
           >
             {resendMessage}
           </p>
         ) : null}
 
+        {/* Resend Error */}
+
         {resendError ? (
-          <div className="mt-12 w-full">
+          <div className="col-span-3 mt-12 w-full">
             <FormErrorMessage message={resendError} />
           </div>
         ) : null}
-      </div>
-
-      {/* Submit Button */}
-
-      <div className="mt-28 w-full shrink-0">
-        <AuthSubmitButton
-          label={submitLabel}
-          loadingLabel={submitLoadingLabel}
-          isLoading={isSubmitting}
-          disabled={isResending}
-        />
       </div>
     </form>
   );

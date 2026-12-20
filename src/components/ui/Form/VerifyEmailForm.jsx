@@ -21,6 +21,7 @@ export default function VerifyEmailForm({
       submitAction={verifyEmailAction}
       resendAction={resendVerificationCodeAction}
       successPath="/login"
+      backPath="/register"
       submitLabel="تأیید ایمیل"
       submitLoadingLabel="در حال تأیید..."
       ariaLabelledBy="verify-email-heading"
