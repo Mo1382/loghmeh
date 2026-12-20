@@ -410,7 +410,7 @@ describe("FormData extraction and validation", () => {
 
     expectRegisterSuccess(response, {
       email: REGISTRATION_EMAIL,
-      emailSubmission: "accepted",
+      emailSubmissionStatus: "accepted",
     });
 
     expect(mocks.registerUser).toHaveBeenCalledTimes(1);
@@ -432,7 +432,7 @@ describe("FormData extraction and validation", () => {
 
     expectRegisterSuccess(response, {
       email: REGISTRATION_EMAIL,
-      emailSubmission: "accepted",
+      emailSubmissionStatus: "accepted",
     });
 
     expect(mocks.registerUser).toHaveBeenCalledWith({
@@ -453,7 +453,7 @@ describe("FormData extraction and validation", () => {
 
     expectRegisterSuccess(response, {
       email: REGISTRATION_EMAIL,
-      emailSubmission: "accepted",
+      emailSubmissionStatus: "accepted",
     });
 
     expect(mocks.registerUser).toHaveBeenCalledWith({
@@ -477,7 +477,7 @@ describe("Rate limiting", () => {
 
     expectRegisterSuccess(response, {
       email: REGISTRATION_EMAIL,
-      emailSubmission: "accepted",
+      emailSubmissionStatus: "accepted",
     });
 
     expect(mocks.checkRateLimit).toHaveBeenCalledTimes(1);
@@ -606,7 +606,7 @@ describe("Successful registration", () => {
 
     expectRegisterSuccess(response, {
       email: REGISTRATION_EMAIL,
-      emailSubmission: "accepted",
+      emailSubmissionStatus: "accepted",
     });
 
     expect(mocks.connectDB).toHaveBeenCalledTimes(1);
@@ -656,7 +656,7 @@ describe("Successful registration", () => {
 
     expectRegisterSuccess(response, {
       email: REGISTRATION_EMAIL,
-      emailSubmission: "failed",
+      emailSubmissionStatus: "failed",
     });
 
     expect(mocks.registerUser).toHaveBeenCalledTimes(1);
@@ -676,7 +676,7 @@ describe("Successful registration", () => {
 
     expectRegisterSuccess(response, {
       email: serviceEmail,
-      emailSubmission: "accepted",
+      emailSubmissionStatus: "accepted",
     });
 
     expect(mocks.registerUser).toHaveBeenCalledTimes(1);

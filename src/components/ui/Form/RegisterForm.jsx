@@ -146,8 +146,6 @@ export default function RegisterForm() {
 
         router.replace(`/verify-email?${query.toString()}`);
 
-        router.replace(`/verify-email?${query.toString()}`);
-
         return;
       }
 
