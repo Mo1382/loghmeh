@@ -79,15 +79,15 @@ async function runLimitCheck(limiter, identifier, timeoutPolicy) {
     throw createRateLimitUnavailableError("limiter_error");
   }
 
-  result = validateRateLimitResult(result);
-
-  if (result.reason === "timeout") {
+  if (result?.reason === "timeout") {
     if (timeoutPolicy === "open") {
       return result;
     }
 
     throw createRateLimitUnavailableError("timeout");
   }
+
+  result = validateRateLimitResult(result);
 
   if (result.success) {
     return result;

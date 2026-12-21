@@ -23,7 +23,8 @@ function createLimiter({
     redis,
     limiter: limiter ?? Ratelimit.slidingWindow(requests, window),
     prefix: `loghmeh:${name}`,
-    analytics: true,
+    // analytics: true,
+    analytics: false,
     timeout,
   });
 }
