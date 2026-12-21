@@ -460,6 +460,42 @@ describe("checkRateLimit", () => {
     expect(response).toBe(result);
     expect(limiter.limit).toHaveBeenCalledOnce();
   });
+
+  it("converts a Redis timeout error to a 503 AppError", async () => {
+    const timeoutError = new DOMException(
+      "The operation timed out",
+      "TimeoutError"
+    );
+
+    const limiter = {
+      limit: vi.fn().mockRejectedValue(timeoutError),
+    };
+
+    const consoleErrorSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+
+    await expect(
+      checkRateLimit({
+        limiter,
+        identifier: "auth:login:user-123",
+      })
+    ).rejects.toMatchObject({
+      name: "AppError",
+      code: ERROR_CODES.RATE_LIMIT_UNAVAILABLE,
+      statusCode: 503,
+      details: {
+        reason: "limiter_error",
+      },
+    });
+
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      "Rate limiter execution failed",
+      timeoutError
+    );
+
+    expect(limiter.limit).toHaveBeenCalledOnce();
+  });
 });
 
 describe("checkMultipleRateLimits", () => {
@@ -963,4 +999,41 @@ describe("getRateLimitCooldownSeconds", () => {
       expect(limiter.getRemaining).not.toHaveBeenCalled();
     }
   );
+
+  it("converts a Redis PTTL timeout to a 503 AppError", async () => {
+    const timeoutError = new DOMException(
+      "The operation timed out",
+      "TimeoutError"
+    );
+
+    const limiter = {
+      getRemaining: vi.fn().mockRejectedValue(timeoutError),
+    };
+
+    const consoleErrorSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+
+    await expect(
+      getRateLimitCooldownSeconds({
+        limiter,
+        identifier: IDENTIFIER,
+      })
+    ).rejects.toMatchObject({
+      name: "AppError",
+      code: ERROR_CODES.RATE_LIMIT_UNAVAILABLE,
+      statusCode: 503,
+      details: {
+        reason: "remaining_lookup_failed",
+      },
+    });
+
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      "Rate limiter state lookup failed.",
+      timeoutError
+    );
+
+    expect(limiter.getRemaining).toHaveBeenCalledOnce();
+    expect(limiter.getRemaining).toHaveBeenCalledWith(IDENTIFIER);
+  });
 });

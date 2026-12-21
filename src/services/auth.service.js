@@ -476,6 +476,10 @@ function logEmailSubmissionFailure(event, user, error) {
   });
 }
 
+function isValidSessionVersion(value) {
+  return Number.isSafeInteger(value) && value >= 0;
+}
+
 // ============================================================================
 // Registration and email verification
 // ============================================================================
@@ -780,6 +784,20 @@ export async function requestPasswordReset({ email }) {
     return passwordResetRequestResponse();
   }
 
+  if (
+    !isValidSessionVersion(user.sessionVersion) ||
+    user.sessionVersion >= Number.MAX_SAFE_INTEGER
+  ) {
+    console.error(
+      "Password-reset request skipped because the user session version is invalid.",
+      {
+        userId: user._id.toString(),
+      }
+    );
+
+    return passwordResetRequestResponse();
+  }
+
   const resetCode = generateVerificationCode();
 
   const codeHash = await hashVerificationCode(resetCode);
@@ -791,6 +809,7 @@ export async function requestPasswordReset({ email }) {
     codeHash,
     purpose: VERIFICATION_CODE_PURPOSES.PASSWORD_RESET,
     expiresAt,
+    userSessionVersion: user.sessionVersion,
   });
 
   try {
@@ -824,8 +843,15 @@ export async function verifyPasswordResetCode({ email, code }) {
 
   const isValidCode = isValidVerificationCode(code);
 
-  const hasUsableCodeHash =
+  const hasMatchingSessionVersion =
     isEligibleUser &&
+    isValidSessionVersion(user.sessionVersion) &&
+    verificationCode &&
+    isValidSessionVersion(verificationCode.userSessionVersion) &&
+    verificationCode.userSessionVersion === user.sessionVersion;
+
+  const hasUsableCodeHash =
+    hasMatchingSessionVersion &&
     verificationCode &&
     isStrictGenerationId(verificationCode.generationId) &&
     typeof verificationCode.codeHash === "string" &&

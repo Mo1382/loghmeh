@@ -113,9 +113,33 @@ export function replaceVerificationCode(codeData, session) {
     throw new TypeError("expiresAt must be a valid date.");
   }
 
+  const isPasswordReset =
+    codeData.purpose === VERIFICATION_CODE_PURPOSES.PASSWORD_RESET;
+
+  if (
+    isPasswordReset &&
+    (!Number.isSafeInteger(codeData.userSessionVersion) ||
+      codeData.userSessionVersion < 0)
+  ) {
+    throw new TypeError(
+      "userSessionVersion must be a non-negative safe integer for password-reset codes."
+    );
+  }
+
   const purgeAt = new Date(expiresAt.getTime() + EXPIRED_CODE_RETENTION_MS);
 
   const generationId = randomUUID();
+
+  const setFields = {
+    codeHash: codeData.codeHash,
+    expiresAt,
+    purgeAt,
+    generationId,
+  };
+
+  if (isPasswordReset) {
+    setFields.userSessionVersion = codeData.userSessionVersion;
+  }
 
   const query = VerificationCode.findOneAndUpdate(
     {
@@ -123,12 +147,7 @@ export function replaceVerificationCode(codeData, session) {
       purpose: codeData.purpose,
     },
     {
-      $set: {
-        codeHash: codeData.codeHash,
-        expiresAt,
-        purgeAt,
-        generationId,
-      },
+      $set: setFields,
       $setOnInsert: {
         email: codeData.email,
         purpose: codeData.purpose,

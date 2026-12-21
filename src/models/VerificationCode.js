@@ -48,6 +48,20 @@ const verificationCodeSchema = new mongoose.Schema(
       required: true,
     },
 
+    userSessionVersion: {
+      type: Number,
+      min: 0,
+
+      required: function () {
+        return this.purpose === VERIFICATION_CODE_PURPOSES.PASSWORD_RESET;
+      },
+
+      validate: {
+        validator: Number.isSafeInteger,
+        message: "userSessionVersion must be a non-negative safe integer.",
+      },
+    },
+
     generationId: {
       type: String,
       required: true,

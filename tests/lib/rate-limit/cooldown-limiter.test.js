@@ -21,6 +21,10 @@ const IDENTIFIER = "auth:resend-verification-code:email:user-123";
 
 const COOLDOWN_MS = 120_000;
 
+function createTimeoutError() {
+  return new DOMException("The operation timed out", "TimeoutError");
+}
+
 function createLimiter() {
   return createCooldownLimiter({
     name: LIMITER_NAME,
@@ -133,6 +137,33 @@ describe("createCooldownLimiter", () => {
         "Cooldown key exists without an expiration."
       );
     });
+
+    it("propagates a Redis SET timeout error", async () => {
+      const timeoutError = createTimeoutError();
+
+      redisMock.set.mockRejectedValue(timeoutError);
+
+      const limiter = createLimiter();
+
+      await expect(limiter.limit(IDENTIFIER)).rejects.toBe(timeoutError);
+
+      expect(redisMock.set).toHaveBeenCalledOnce();
+      expect(redisMock.pttl).not.toHaveBeenCalled();
+    });
+
+    it("propagates a Redis PTTL timeout error", async () => {
+      const timeoutError = createTimeoutError();
+
+      redisMock.set.mockResolvedValue(null);
+      redisMock.pttl.mockRejectedValue(timeoutError);
+
+      const limiter = createLimiter();
+
+      await expect(limiter.limit(IDENTIFIER)).rejects.toBe(timeoutError);
+
+      expect(redisMock.set).toHaveBeenCalledOnce();
+      expect(redisMock.pttl).toHaveBeenCalledOnce();
+    });
   });
 
   describe("getRemaining()", () => {
@@ -206,6 +237,19 @@ describe("createCooldownLimiter", () => {
       await expect(limiter.getRemaining(IDENTIFIER)).rejects.toThrow(
         "Cooldown key exists without an expiration."
       );
+    });
+
+    it("propagates a Redis PTTL timeout from getRemaining()", async () => {
+      const timeoutError = createTimeoutError();
+
+      redisMock.pttl.mockRejectedValue(timeoutError);
+
+      const limiter = createLimiter();
+
+      await expect(limiter.getRemaining(IDENTIFIER)).rejects.toBe(timeoutError);
+
+      expect(redisMock.pttl).toHaveBeenCalledOnce();
+      expect(redisMock.set).not.toHaveBeenCalled();
     });
   });
 });

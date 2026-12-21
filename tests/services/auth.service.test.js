@@ -165,12 +165,30 @@ function createUser(overrides = {}) {
 }
 
 function createVerificationCode(overrides = {}) {
+  const purpose = Object.prototype.hasOwnProperty.call(overrides, "purpose")
+    ? overrides.purpose
+    : VERIFICATION_CODE_PURPOSES.PASSWORD_RESET;
+
+  const hasExplicitSessionVersion = Object.prototype.hasOwnProperty.call(
+    overrides,
+    "userSessionVersion"
+  );
+
   return {
     _id: TEST_VERIFICATION_CODE_ID,
     email: "cook@example.com",
-    purpose: VERIFICATION_CODE_PURPOSES.PASSWORD_RESET,
+    purpose,
     codeHash: "stored-verification-code-hash",
     generationId: TEST_GENERATION_ID,
+
+    ...(purpose === VERIFICATION_CODE_PURPOSES.PASSWORD_RESET
+      ? {
+          userSessionVersion: hasExplicitSessionVersion
+            ? overrides.userSessionVersion
+            : 0,
+        }
+      : {}),
+
     expiresAt: new Date(Date.now() + 60_000),
     ...overrides,
   };
@@ -1500,7 +1518,11 @@ describe("requestPasswordReset()", () => {
   );
 
   it("stores a hashed reset code and submits the reset email for an eligible account", async () => {
-    findUserByEmail.mockResolvedValue(createUser());
+    const user = createUser({
+      sessionVersion: 5,
+    });
+
+    findUserByEmail.mockResolvedValue(user);
 
     const resetStartedAt = Date.now();
 
@@ -1525,10 +1547,11 @@ describe("requestPasswordReset()", () => {
     expect(replaceVerificationCode).toHaveBeenCalledOnce();
     expect(replaceVerificationCode).toHaveBeenCalledWith(
       expect.objectContaining({
-        email: "cook@example.com",
+        email: user.email,
         purpose: VERIFICATION_CODE_PURPOSES.PASSWORD_RESET,
         codeHash: `hashed:${sentCode}`,
         expiresAt: expect.any(Date),
+        userSessionVersion: user.sessionVersion,
       })
     );
 
@@ -1606,6 +1629,52 @@ describe("requestPasswordReset()", () => {
       }
     );
   });
+
+  it.each([
+    ["an undefined value", undefined],
+    ["a negative value", -1],
+    ["a fractional value", 0.5],
+    ["the maximum safe integer", Number.MAX_SAFE_INTEGER],
+  ])(
+    "skips reset-code issuance when sessionVersion is %s",
+    async (_description, sessionVersion) => {
+      const user = createUser({ sessionVersion });
+
+      findUserByEmail.mockResolvedValue(user);
+
+      const randomIntSpy = vi.spyOn(crypto, "randomInt");
+      const consoleErrorSpy = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => {});
+
+      try {
+        const result = await requestPasswordReset({
+          email: user.email,
+        });
+
+        expect(result.message).toBe(
+          "اگر حسابی با این ایمیل وجود داشته باشد، درخواست بازیابی رمز عبور ثبت شده است."
+        );
+
+        expect(randomIntSpy).not.toHaveBeenCalled();
+
+        expectNoBcryptCalls();
+
+        expect(replaceVerificationCode).not.toHaveBeenCalled();
+        expect(sendPasswordResetCodeEmail).not.toHaveBeenCalled();
+
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          "Password-reset request skipped because the user session version is invalid.",
+          {
+            userId: TEST_USER_ID,
+          }
+        );
+      } finally {
+        randomIntSpy.mockRestore();
+        consoleErrorSpy.mockRestore();
+      }
+    }
+  );
 });
 
 // ============================================================================
@@ -1944,7 +2013,9 @@ describe("verifyPasswordResetCode()", () => {
 
       expectResetCodeLookups();
 
-      expectSingleResetCodeComparison(CODE);
+      expectSingleResetCodeComparison(CODE, {
+        useDummyHash: true,
+      });
 
       expect(consumeVerificationCode).not.toHaveBeenCalled();
     }
@@ -1957,8 +2028,11 @@ describe("verifyPasswordResetCode()", () => {
       })
     );
 
-    findVerificationCode.mockResolvedValue(createVerificationCode());
-
+    findVerificationCode.mockResolvedValue(
+      createVerificationCode({
+        userSessionVersion: Number.MAX_SAFE_INTEGER,
+      })
+    );
     bcryptCompare.mockResolvedValue(true);
 
     await expectAppError(
@@ -1984,8 +2058,17 @@ describe("verifyPasswordResetCode()", () => {
    */
 
   it("verifies a valid reset code and returns a signed reset token", async () => {
-    findUserByEmail.mockResolvedValue(createUser());
-    findVerificationCode.mockResolvedValue(createVerificationCode());
+    const user = createUser({
+      sessionVersion: 3,
+    });
+
+    findUserByEmail.mockResolvedValue(user);
+
+    findVerificationCode.mockResolvedValue(
+      createVerificationCode({
+        userSessionVersion: user.sessionVersion,
+      })
+    );
 
     bcryptCompare.mockResolvedValue(true);
 
@@ -1996,15 +2079,130 @@ describe("verifyPasswordResetCode()", () => {
 
     expectResetCodeLookups();
 
+    // The real stored hash must be used.
     expectSingleResetCodeComparison(CODE);
 
     expect(result.resetToken).toEqual(expect.any(String));
     expect(result.resetToken).toContain(".");
 
+    const encodedPayload = result.resetToken.split(".")[0];
+
+    const payload = JSON.parse(
+      Buffer.from(encodedPayload, "base64url").toString("utf8")
+    );
+
+    expect(payload.sessionVersion).toBe(user.sessionVersion);
+
+    expect(payload.verificationCodeId).toBe(TEST_VERIFICATION_CODE_ID);
+    expect(payload.generationId).toBe(TEST_GENERATION_ID);
+
     // The code is consumed later, during resetPassword().
     expect(consumeVerificationCode).not.toHaveBeenCalled();
     expect(withTransaction).not.toHaveBeenCalled();
   });
+
+  it("performs a dummy bcrypt comparison when the session version has changed", async () => {
+    const user = createUser({
+      sessionVersion: 2,
+    });
+
+    findUserByEmail.mockResolvedValue(user);
+
+    findVerificationCode.mockResolvedValue(
+      createVerificationCode({
+        userSessionVersion: 1,
+      })
+    );
+
+    await expectAppError(
+      verifyPasswordResetCode({
+        email: EMAIL,
+        code: CODE,
+      }),
+      ERROR_CODES.PASSWORD_RESET_CODE_INVALID,
+      400
+    );
+
+    expectResetCodeLookups();
+
+    expectSingleResetCodeComparison(CODE, {
+      useDummyHash: true,
+    });
+
+    expect(consumeVerificationCode).not.toHaveBeenCalled();
+    expect(withTransaction).not.toHaveBeenCalled();
+  });
+
+  it("rejects a legacy password-reset code without a session version", async () => {
+    const user = createUser({
+      sessionVersion: 1,
+    });
+
+    findUserByEmail.mockResolvedValue(user);
+
+    findVerificationCode.mockResolvedValue(
+      createVerificationCode({
+        userSessionVersion: undefined,
+      })
+    );
+
+    await expectAppError(
+      verifyPasswordResetCode({
+        email: EMAIL,
+        code: CODE,
+      }),
+      ERROR_CODES.PASSWORD_RESET_CODE_INVALID,
+      400
+    );
+
+    expectResetCodeLookups();
+
+    expectSingleResetCodeComparison(CODE, {
+      useDummyHash: true,
+    });
+
+    expect(consumeVerificationCode).not.toHaveBeenCalled();
+    expect(withTransaction).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["an undefined value", undefined],
+    ["a negative value", -1],
+    ["a fractional value", 0.5],
+    ["a value outside the safe integer range", Number.MAX_SAFE_INTEGER + 1],
+  ])(
+    "uses a dummy comparison when the stored code has %s as session version",
+    async (_description, userSessionVersion) => {
+      const user = createUser({
+        sessionVersion: 1,
+      });
+
+      findUserByEmail.mockResolvedValue(user);
+
+      findVerificationCode.mockResolvedValue(
+        createVerificationCode({
+          userSessionVersion,
+        })
+      );
+
+      await expectAppError(
+        verifyPasswordResetCode({
+          email: EMAIL,
+          code: CODE,
+        }),
+        ERROR_CODES.PASSWORD_RESET_CODE_INVALID,
+        400
+      );
+
+      expectResetCodeLookups();
+
+      expectSingleResetCodeComparison(CODE, {
+        useDummyHash: true,
+      });
+      expect(consumeVerificationCode).not.toHaveBeenCalled();
+      expect(withTransaction).not.toHaveBeenCalled();
+    }
+  );
 });
 
 // ============================================================================

@@ -35,10 +35,19 @@ function buildValidCodeData(overrides = {}) {
     ? new Date(Date.now() + CODE_EXPIRATION_MS + EXPIRED_CODE_RETENTION_MS)
     : new Date(expiresAtDate.getTime() + EXPIRED_CODE_RETENTION_MS);
 
+  const purpose = Object.prototype.hasOwnProperty.call(overrides, "purpose")
+    ? overrides.purpose
+    : VERIFICATION_CODE_PURPOSES.EMAIL_VERIFICATION;
+
   return {
     email: "test@example.com",
     codeHash: "hashed-code",
-    purpose: VERIFICATION_CODE_PURPOSES.EMAIL_VERIFICATION,
+    purpose,
+
+    ...(purpose === VERIFICATION_CODE_PURPOSES.PASSWORD_RESET
+      ? { userSessionVersion: 0 }
+      : {}),
+
     expiresAt,
     purgeAt,
     generationId: randomUUID(),
@@ -53,13 +62,18 @@ function buildValidCodeData(overrides = {}) {
  * calculate it from expiresAt.
  */
 function buildRepositoryCodeData(overrides = {}) {
-  const { email, codeHash, purpose, expiresAt } = buildValidCodeData(overrides);
+  const { email, codeHash, purpose, expiresAt, userSessionVersion } =
+    buildValidCodeData(overrides);
 
   return {
     email,
     codeHash,
     purpose,
     expiresAt,
+
+    ...(purpose === VERIFICATION_CODE_PURPOSES.PASSWORD_RESET
+      ? { userSessionVersion }
+      : {}),
   };
 }
 
@@ -589,6 +603,117 @@ describe("replaceVerificationCode()", () => {
     const storedCode = await findStoredVerificationCode(email, purpose);
 
     expect(storedCode).toBeNull();
+  });
+
+  it("stores the user session version for password-reset codes", async () => {
+    const codeData = buildRepositoryCodeData({
+      email: "password-reset-version@example.com",
+      purpose: VERIFICATION_CODE_PURPOSES.PASSWORD_RESET,
+      userSessionVersion: 5,
+    });
+
+    const result = await replaceVerificationCode(codeData);
+
+    expect(result).not.toBeNull();
+    expect(result.userSessionVersion).toBe(5);
+
+    const storedCode = await findStoredVerificationCode(
+      codeData.email,
+      codeData.purpose
+    );
+
+    expect(storedCode).not.toBeNull();
+    expect(storedCode.userSessionVersion).toBe(5);
+  });
+
+  it("rejects a password-reset code without user session version", async () => {
+    const codeData = buildRepositoryCodeData({
+      email: "missing-session-version@example.com",
+      purpose: VERIFICATION_CODE_PURPOSES.PASSWORD_RESET,
+      userSessionVersion: undefined,
+    });
+
+    expect(() => replaceVerificationCode(codeData)).toThrow(
+      "userSessionVersion must be a non-negative safe integer for password-reset codes."
+    );
+
+    const storedCount = await VerificationCode.countDocuments({
+      email: codeData.email,
+      purpose: codeData.purpose,
+    });
+
+    expect(storedCount).toBe(0);
+  });
+
+  it.each([
+    ["a negative value", -1],
+    ["a fractional value", 1.5],
+    ["a value outside the safe integer range", Number.MAX_SAFE_INTEGER + 1],
+  ])(
+    "rejects a password-reset code with %s",
+    async (_description, userSessionVersion) => {
+      const codeData = buildRepositoryCodeData({
+        purpose: VERIFICATION_CODE_PURPOSES.PASSWORD_RESET,
+        userSessionVersion,
+      });
+
+      expect(() => replaceVerificationCode(codeData)).toThrow(
+        "userSessionVersion must be a non-negative safe integer for password-reset codes."
+      );
+    }
+  );
+
+  it("does not store user session version for email-verification codes", async () => {
+    const codeData = buildRepositoryCodeData({
+      email: "email-verification@example.com",
+      purpose: VERIFICATION_CODE_PURPOSES.EMAIL_VERIFICATION,
+    });
+
+    expect(codeData).not.toHaveProperty("userSessionVersion");
+
+    const result = await replaceVerificationCode(codeData);
+
+    expect(result).not.toBeNull();
+    expect(result.userSessionVersion).toBeUndefined();
+
+    const storedCode = await findStoredVerificationCode(
+      codeData.email,
+      codeData.purpose
+    );
+
+    expect(storedCode).not.toBeNull();
+    expect(storedCode.userSessionVersion).toBeUndefined();
+  });
+
+  it("updates the user session version when replacing a password-reset code", async () => {
+    const email = "replace-reset-version@example.com";
+    const purpose = VERIFICATION_CODE_PURPOSES.PASSWORD_RESET;
+
+    const firstResult = await replaceVerificationCode(
+      buildRepositoryCodeData({
+        email,
+        purpose,
+        codeHash: "first-hash",
+        userSessionVersion: 1,
+      })
+    );
+
+    const secondResult = await replaceVerificationCode(
+      buildRepositoryCodeData({
+        email,
+        purpose,
+        codeHash: "second-hash",
+        userSessionVersion: 2,
+      })
+    );
+
+    expect(secondResult._id.toString()).toBe(firstResult._id.toString());
+    expect(secondResult.userSessionVersion).toBe(2);
+
+    const storedCode = await findStoredVerificationCode(email, purpose);
+
+    expect(storedCode.userSessionVersion).toBe(2);
+    expect(storedCode.codeHash).toBe("second-hash");
   });
 });
 

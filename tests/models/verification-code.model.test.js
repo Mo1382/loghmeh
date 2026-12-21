@@ -69,10 +69,26 @@ function buildValidVerificationCode(overrides = {}) {
     ? new Date(Date.now() + 70 * 60 * 1000)
     : new Date(expiresAtDate.getTime() + EXPIRED_CODE_RETENTION_MS);
 
+  const purpose = Object.prototype.hasOwnProperty.call(overrides, "purpose")
+    ? overrides.purpose
+    : VERIFICATION_CODE_PURPOSES.EMAIL_VERIFICATION;
+
   return new VerificationCode({
     email: "test@example.com",
     codeHash: "hashed-verification-code",
-    purpose: VERIFICATION_CODE_PURPOSES.EMAIL_VERIFICATION,
+    purpose,
+
+    ...(purpose === VERIFICATION_CODE_PURPOSES.PASSWORD_RESET
+      ? {
+          userSessionVersion: Object.prototype.hasOwnProperty.call(
+            overrides,
+            "userSessionVersion"
+          )
+            ? overrides.userSessionVersion
+            : 0,
+        }
+      : {}),
+
     expiresAt,
     purgeAt,
     generationId: randomUUID(),
@@ -272,6 +288,77 @@ describe("VerificationCode model - purpose", () => {
  * expiresAt
  * ============================================================================
  */
+
+/*
+ * ============================================================================
+ * userSessionVersion
+ * ============================================================================
+ */
+
+describe("VerificationCode model - userSessionVersion", () => {
+  test("accepts a password-reset code with session version zero", () => {
+    const verificationCode = buildValidVerificationCode({
+      purpose: VERIFICATION_CODE_PURPOSES.PASSWORD_RESET,
+      userSessionVersion: 0,
+    });
+
+    expect(verificationCode.validateSync()).toBeUndefined();
+  });
+
+  test("requires userSessionVersion for password-reset codes", () => {
+    const verificationCode = buildValidVerificationCode({
+      purpose: VERIFICATION_CODE_PURPOSES.PASSWORD_RESET,
+      userSessionVersion: undefined,
+    });
+
+    expectValidationError(verificationCode, "userSessionVersion");
+  });
+
+  test("rejects a negative userSessionVersion", () => {
+    const verificationCode = buildValidVerificationCode({
+      purpose: VERIFICATION_CODE_PURPOSES.PASSWORD_RESET,
+      userSessionVersion: -1,
+    });
+
+    expectValidationError(verificationCode, "userSessionVersion");
+  });
+
+  test("rejects a fractional userSessionVersion", () => {
+    const verificationCode = buildValidVerificationCode({
+      purpose: VERIFICATION_CODE_PURPOSES.PASSWORD_RESET,
+      userSessionVersion: 1.5,
+    });
+
+    expectValidationError(verificationCode, "userSessionVersion");
+  });
+
+  test("rejects a userSessionVersion outside the safe integer range", () => {
+    const verificationCode = buildValidVerificationCode({
+      purpose: VERIFICATION_CODE_PURPOSES.PASSWORD_RESET,
+      userSessionVersion: Number.MAX_SAFE_INTEGER + 1,
+    });
+
+    expectValidationError(verificationCode, "userSessionVersion");
+  });
+
+  test("accepts Number.MAX_SAFE_INTEGER as a safe integer", () => {
+    const verificationCode = buildValidVerificationCode({
+      purpose: VERIFICATION_CODE_PURPOSES.PASSWORD_RESET,
+      userSessionVersion: Number.MAX_SAFE_INTEGER,
+    });
+
+    expect(verificationCode.validateSync()).toBeUndefined();
+  });
+
+  test("does not require userSessionVersion for email-verification codes", () => {
+    const verificationCode = buildValidVerificationCode({
+      purpose: VERIFICATION_CODE_PURPOSES.EMAIL_VERIFICATION,
+    });
+
+    expect(verificationCode.userSessionVersion).toBeUndefined();
+    expect(verificationCode.validateSync()).toBeUndefined();
+  });
+});
 
 describe("VerificationCode model - expiresAt", () => {
   test("accepts a future expiration date", () => {
