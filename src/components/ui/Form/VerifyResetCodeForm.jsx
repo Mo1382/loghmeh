@@ -22,6 +22,7 @@ export default function VerifyResetCodeForm({
       resendAction={requestPasswordResetCodeAction}
       successPath="/reset-password"
       backPath="/forgot-password"
+      successNavigation="push"
       submitLabel="تأیید"
       submitLoadingLabel="در حال بررسی..."
       ariaLabelledBy="verify-reset-code-heading"

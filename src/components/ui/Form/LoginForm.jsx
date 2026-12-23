@@ -163,7 +163,14 @@ export default function LoginForm() {
   "
     >
       {/* Input fields */}
-      <div className="flex w-full shrink-0 flex-col gap-y-12 md:gap-y-14">
+      <div
+        className="
+    flex w-full shrink-0 flex-col
+    gap-y-20
+    md:gap-y-24
+    lg:gap-y-22
+  "
+      >
         <AuthFormGroup
           inputId="login-identifier"
           label="نام کاربری یا ایمیل"

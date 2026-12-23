@@ -257,22 +257,22 @@ export default function RegisterForm() {
 
       <div
         className="
-          flex w-full shrink-0 flex-col
-          gap-y-12
-          md:gap-y-14
-          lg:gap-y-[22px]
-        "
+    flex w-full shrink-0 flex-col
+    gap-y-20
+    md:gap-y-24
+    lg:gap-y-22
+  "
       >
         {/* Username and User Title */}
 
         <div
           dir="rtl"
           className="
-            grid w-full grid-cols-1
-            gap-y-12
-            md:grid-cols-2 md:gap-x-32 md:gap-y-0
-            lg:gap-x-[50px]
-          "
+    grid w-full grid-cols-1
+    gap-y-20
+    md:grid-cols-2 md:gap-x-32 md:gap-y-0
+    lg:gap-x-[50px]
+  "
         >
           <AuthFormGroup
             inputId="register-username"

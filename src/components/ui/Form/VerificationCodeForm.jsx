@@ -108,6 +108,7 @@ export default function VerificationCodeForm({
   resendAction,
   successPath,
   backPath,
+  successNavigation = "replace",
   submitLabel = "تأیید",
   submitLoadingLabel = "در حال بررسی...",
   ariaLabelledBy,
@@ -229,7 +230,12 @@ export default function VerificationCodeForm({
       const response = await submitAction(formData);
 
       if (isValidVerificationSuccessResponse(response)) {
-        router.replace(successPath);
+        if (successNavigation === "push") {
+          router.push(successPath);
+        } else {
+          router.replace(successPath);
+        }
+
         return;
       }
 
