@@ -68,7 +68,7 @@ vi.mock("@/services/auth.service", () => ({
   requestPasswordReset: mocks.requestPasswordResetService,
 }));
 
-import { resendPasswordResetCodeAction } from "@/app/actions/auth/resend-password-reset-code";
+import { requestPasswordResetCodeAction } from "@/app/actions/auth/request-password-reset-code";
 
 /*
  * ============================================================================
@@ -280,14 +280,16 @@ afterEach(() => {
 
 describe("Successful password-reset code request", () => {
   it("returns a successful response when the Service completes", async () => {
-    const response = await resendPasswordResetCodeAction(createValidFormData());
+    const response = await requestPasswordResetCodeAction(
+      createValidFormData()
+    );
 
     expectSuccessResponse(response);
     expect(mocks.requestPasswordResetService).toHaveBeenCalledOnce();
   });
 
   it("passes the normalized email to the Service", async () => {
-    const response = await resendPasswordResetCodeAction(
+    const response = await requestPasswordResetCodeAction(
       createValidFormData(" User@Example.COM ")
     );
 
@@ -310,7 +312,7 @@ describe("Successful password-reset code request", () => {
     formData.set("isAdmin", "true");
     formData.set("unexpectedField", "unexpected-value");
 
-    const response = await resendPasswordResetCodeAction(formData);
+    const response = await requestPasswordResetCodeAction(formData);
 
     expectSuccessResponse(response);
 
@@ -322,7 +324,7 @@ describe("Successful password-reset code request", () => {
   it("accepts an email address at the 254-character limit", async () => {
     expect(MAX_LENGTH_EMAIL).toHaveLength(254);
 
-    const response = await resendPasswordResetCodeAction(
+    const response = await requestPasswordResetCodeAction(
       createValidFormData(MAX_LENGTH_EMAIL)
     );
 
@@ -347,7 +349,9 @@ describe("Successful password-reset code request", () => {
 
 describe("Client IP dependency", () => {
   it("retrieves the client IP and uses it for IP-based rate limiting", async () => {
-    const response = await resendPasswordResetCodeAction(createValidFormData());
+    const response = await requestPasswordResetCodeAction(
+      createValidFormData()
+    );
 
     expectSuccessResponse(response);
 
@@ -377,7 +381,9 @@ describe("Client IP dependency", () => {
       createRateLimitUnavailableError()
     );
 
-    const response = await resendPasswordResetCodeAction(createValidFormData());
+    const response = await requestPasswordResetCodeAction(
+      createValidFormData()
+    );
 
     expectErrorResponse(response, ERROR_CODES.RATE_LIMIT_UNAVAILABLE);
     expect(response.error.message).toBe(RATE_LIMIT_UNAVAILABLE_MESSAGE);
@@ -397,7 +403,9 @@ describe("Client IP dependency", () => {
 
     mocks.getClientIpAddress.mockRejectedValueOnce(helperError);
 
-    const response = await resendPasswordResetCodeAction(createValidFormData());
+    const response = await requestPasswordResetCodeAction(
+      createValidFormData()
+    );
 
     expectErrorResponse(response, ERROR_CODES.INTERNAL_SERVER_ERROR);
     expect(response.error.message).toBe(INTERNAL_SERVER_ERROR_MESSAGE);
@@ -420,7 +428,9 @@ describe("Client IP dependency", () => {
       throw identifierError;
     });
 
-    const response = await resendPasswordResetCodeAction(createValidFormData());
+    const response = await requestPasswordResetCodeAction(
+      createValidFormData()
+    );
 
     expectErrorResponse(response, ERROR_CODES.INTERNAL_SERVER_ERROR);
     expect(response.error.message).toBe(INTERNAL_SERVER_ERROR_MESSAGE);
@@ -441,7 +451,7 @@ describe("Client IP dependency", () => {
 
 describe("FormData extraction and validation", () => {
   it("rejects a non-FormData input", async () => {
-    const response = await resendPasswordResetCodeAction({
+    const response = await requestPasswordResetCodeAction({
       email: EMAIL,
     });
 
@@ -460,7 +470,7 @@ describe("FormData extraction and validation", () => {
     const formData = createValidFormData();
     formData.delete("email");
 
-    const response = await resendPasswordResetCodeAction(formData);
+    const response = await requestPasswordResetCodeAction(formData);
 
     expectErrorResponse(response, ERROR_CODES.INVALID_REQUEST);
     expect(response.error.fieldErrors).toHaveProperty("email");
@@ -476,7 +486,7 @@ describe("FormData extraction and validation", () => {
 
     expect(formData.getAll("email")).toHaveLength(2);
 
-    const response = await resendPasswordResetCodeAction(formData);
+    const response = await requestPasswordResetCodeAction(formData);
 
     expectErrorResponse(response, ERROR_CODES.INVALID_REQUEST);
     expect(response.error.fieldErrors).toHaveProperty("email");
@@ -491,7 +501,7 @@ describe("FormData extraction and validation", () => {
     { description: "an email containing only whitespace", email: "   " },
     { description: "an invalid email address", email: "invalid-email" },
   ])("rejects $description", async ({ email }) => {
-    const response = await resendPasswordResetCodeAction(
+    const response = await requestPasswordResetCodeAction(
       createValidFormData(email)
     );
 
@@ -514,7 +524,7 @@ describe("FormData extraction and validation", () => {
       "unexpected.txt"
     );
 
-    const response = await resendPasswordResetCodeAction(formData);
+    const response = await requestPasswordResetCodeAction(formData);
 
     expectErrorResponse(response, ERROR_CODES.INVALID_REQUEST);
     expect(response.error.fieldErrors).toHaveProperty("email");
@@ -527,7 +537,7 @@ describe("FormData extraction and validation", () => {
   it("rejects an email address exceeding the 254-character limit", async () => {
     expect(OVER_MAX_LENGTH_EMAIL).toHaveLength(255);
 
-    const response = await resendPasswordResetCodeAction(
+    const response = await requestPasswordResetCodeAction(
       createValidFormData(OVER_MAX_LENGTH_EMAIL)
     );
 
@@ -548,7 +558,9 @@ describe("FormData extraction and validation", () => {
 
 describe("Rate limiting", () => {
   it("checks IP, email cooldown, and overall email limits in the expected order", async () => {
-    const response = await resendPasswordResetCodeAction(createValidFormData());
+    const response = await requestPasswordResetCodeAction(
+      createValidFormData()
+    );
 
     expectSuccessResponse(response);
     expect(mocks.checkRateLimit).toHaveBeenCalledTimes(3);
@@ -575,7 +587,7 @@ describe("Rate limiting", () => {
   });
 
   it("uses the normalized email to create one identifier shared by both email limits", async () => {
-    const response = await resendPasswordResetCodeAction(
+    const response = await requestPasswordResetCodeAction(
       createValidFormData(" User@Example.COM ")
     );
 
@@ -607,7 +619,7 @@ describe("Rate limiting", () => {
     async ({ limiter, expectedCalls }) => {
       mockRateLimitCheckFailure(limiter, createRateLimitExceededError());
 
-      const response = await resendPasswordResetCodeAction(
+      const response = await requestPasswordResetCodeAction(
         createValidFormData()
       );
 
@@ -630,7 +642,7 @@ describe("Rate limiting", () => {
     async ({ limiter, expectedCalls }) => {
       mockRateLimitCheckFailure(limiter, createRateLimitUnavailableError());
 
-      const response = await resendPasswordResetCodeAction(
+      const response = await requestPasswordResetCodeAction(
         createValidFormData()
       );
 
@@ -658,7 +670,7 @@ describe("Rate limiting", () => {
 
       mockRateLimitCheckFailure(limiter, rateLimitError);
 
-      const response = await resendPasswordResetCodeAction(
+      const response = await requestPasswordResetCodeAction(
         createValidFormData()
       );
 
@@ -683,7 +695,9 @@ describe("Rate limiting", () => {
       throw identifierError;
     });
 
-    const response = await resendPasswordResetCodeAction(createValidFormData());
+    const response = await requestPasswordResetCodeAction(
+      createValidFormData()
+    );
 
     expectErrorResponse(response, ERROR_CODES.INTERNAL_SERVER_ERROR);
     expect(response.error.message).toBe(INTERNAL_SERVER_ERROR_MESSAGE);
@@ -726,7 +740,9 @@ describe("Rate limiting", () => {
       };
     });
 
-    const response = await resendPasswordResetCodeAction(createValidFormData());
+    const response = await requestPasswordResetCodeAction(
+      createValidFormData()
+    );
 
     expectSuccessResponse(response, SUCCESS_MESSAGE, 85);
   });
@@ -740,7 +756,9 @@ describe("Rate limiting", () => {
 
 describe("Database connection", () => {
   it("connects only after all rate limits pass and before calling the Service", async () => {
-    const response = await resendPasswordResetCodeAction(createValidFormData());
+    const response = await requestPasswordResetCodeAction(
+      createValidFormData()
+    );
 
     expectSuccessResponse(response);
     expect(mocks.checkRateLimit).toHaveBeenCalledTimes(3);
@@ -763,7 +781,9 @@ describe("Database connection", () => {
 
     mocks.connectDB.mockRejectedValueOnce(databaseError);
 
-    const response = await resendPasswordResetCodeAction(createValidFormData());
+    const response = await requestPasswordResetCodeAction(
+      createValidFormData()
+    );
 
     expectErrorResponse(response, ERROR_CODES.INTERNAL_SERVER_ERROR);
     expect(response.error.message).toBe(INTERNAL_SERVER_ERROR_MESSAGE);
@@ -790,7 +810,9 @@ describe("Password-reset request service", () => {
       message: serviceMessage,
     });
 
-    const response = await resendPasswordResetCodeAction(createValidFormData());
+    const response = await requestPasswordResetCodeAction(
+      createValidFormData()
+    );
 
     expectSuccessResponse(response, serviceMessage);
   });
@@ -814,7 +836,7 @@ describe("Password-reset request service", () => {
 
       mocks.requestPasswordResetService.mockResolvedValueOnce(result);
 
-      const response = await resendPasswordResetCodeAction(
+      const response = await requestPasswordResetCodeAction(
         createValidFormData()
       );
 
@@ -844,7 +866,9 @@ describe("Password-reset request service", () => {
 
     mocks.requestPasswordResetService.mockRejectedValueOnce(serviceError);
 
-    const response = await resendPasswordResetCodeAction(createValidFormData());
+    const response = await requestPasswordResetCodeAction(
+      createValidFormData()
+    );
 
     expectErrorResponse(response, ERROR_CODES.INTERNAL_SERVER_ERROR);
     expect(response.error.message).toBe(INTERNAL_SERVER_ERROR_MESSAGE);
@@ -872,7 +896,9 @@ describe("Password-reset request service", () => {
 
     mocks.requestPasswordResetService.mockRejectedValueOnce(serviceError);
 
-    const response = await resendPasswordResetCodeAction(createValidFormData());
+    const response = await requestPasswordResetCodeAction(
+      createValidFormData()
+    );
 
     expectErrorResponse(response, ERROR_CODES.USER_LIFECYCLE_CONFLICT);
 

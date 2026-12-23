@@ -1,5 +1,5 @@
 import { verifyResetCodeAction } from "@/app/actions/auth/verify-reset-code";
-import { resendPasswordResetCodeAction } from "@/app/actions/auth/resend-password-reset-code";
+import { requestPasswordResetCodeAction } from "@/app/actions/auth/request-password-reset-code";
 
 import VerificationCodeForm from "./VerificationCodeForm";
 
@@ -19,7 +19,7 @@ export default function VerifyResetCodeForm({
     <VerificationCodeForm
       email={email}
       submitAction={verifyResetCodeAction}
-      resendAction={resendPasswordResetCodeAction}
+      resendAction={requestPasswordResetCodeAction}
       successPath="/reset-password"
       backPath="/forgot-password"
       submitLabel="تأیید"

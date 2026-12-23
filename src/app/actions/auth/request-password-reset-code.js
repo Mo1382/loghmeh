@@ -90,7 +90,7 @@ function extractResendPasswordResetCodeInput(formData) {
  * Returns a standardized Action error response when validation,
  * rate limiting, or request processing fails.
  */
-export async function resendPasswordResetCodeAction(formData) {
+export async function requestPasswordResetCodeAction(formData) {
   try {
     const clientIp = await getClientIpAddress();
 
