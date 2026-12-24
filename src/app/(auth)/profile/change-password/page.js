@@ -1,13 +1,10 @@
-import { redirect } from "next/navigation";
-
 import { LockIcon } from "@/components/icons";
 
 import AuthPageContent from "@/components/ui/Auth/AuthPageContent";
 import AuthDesktopIllustration from "@/components/ui/Auth/AuthDesktopIllustration";
 import ChangePasswordForm from "@/components/ui/Form/ChangePasswordForm";
 
-import { connectDB } from "@/lib/db";
-import { getCurrentUser } from "@/lib/auth/session-resolver";
+import { requireAuthenticatedUser } from "@/lib/auth/require-authenticated-user";
 
 /*
  * ============================================================================
@@ -27,16 +24,7 @@ export const metadata = {
  */
 
 export default async function ChangePasswordPage() {
-  // Connect to MongoDB before resolving the authenticated User.
-  await connectDB();
-
-  // Resolve the User exclusively from the current browser Session.
-  const currentUser = await getCurrentUser();
-
-  // Only authenticated Users can access this page.
-  if (!currentUser) {
-    redirect("/login");
-  }
+  await requireAuthenticatedUser();
 
   return (
     <>
