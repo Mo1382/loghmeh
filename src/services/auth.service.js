@@ -1040,12 +1040,21 @@ export async function resetPassword({ resetToken, newPassword }) {
  * Change the authenticated user’s password after verifying the current
  * password and session version.
  */
+/**
+ * Change the authenticated user’s password after verifying the current
+ * password and session version.
+ *
+ * Returns the updated safe User and the Session context required
+ * to issue a replacement Session after the password change.
+ */
 export async function changePassword(
   currentUser,
   { currentPassword, newPassword }
 ) {
+  // 1. Ensure that the authenticated account is currently active.
   const authenticatedUser = await requireActiveAuthenticatedUser(currentUser);
 
+  // 2. Validate the current password before passing it to bcrypt.
   assertBcryptCompatiblePassword(
     currentPassword,
     () =>
@@ -1056,8 +1065,10 @@ export async function changePassword(
       )
   );
 
+  // 3. Validate the new password.
   assertBcryptCompatiblePassword(newPassword);
 
+  // 4. Read the latest User document, including the password hash.
   const user = await findUserByIdWithPassword(authenticatedUser._id);
 
   if (!user) {
@@ -1066,6 +1077,7 @@ export async function changePassword(
     });
   }
 
+  // 5. Ensure that the account is still eligible for password changes.
   if (
     user.accountStatus !== ACCOUNT_STATUSES.ACTIVE ||
     user.emailVerified !== true
@@ -1077,6 +1089,7 @@ export async function changePassword(
     );
   }
 
+  // 6. Validate the latest session version.
   if (!Number.isSafeInteger(user.sessionVersion) || user.sessionVersion < 0) {
     throw new AppError(
       ERROR_CODES.PASSWORD_CHANGE_CONFLICT,
@@ -1085,6 +1098,20 @@ export async function changePassword(
     );
   }
 
+  // 7. Ensure that the version captured by the current authenticated
+  // Session still matches the latest persisted User version.
+  if (
+    !Number.isSafeInteger(currentUser?.sessionVersion) ||
+    currentUser.sessionVersion !== user.sessionVersion
+  ) {
+    throw new AppError(
+      ERROR_CODES.USER_LIFECYCLE_CONFLICT,
+      "اطلاعات احراز هویت تغییر کرده است. لطفاً دوباره وارد شوید.",
+      { statusCode: 409 }
+    );
+  }
+
+  // 8. The version must be safely incrementable.
   if (user.sessionVersion >= Number.MAX_SAFE_INTEGER) {
     throw new AppError(
       ERROR_CODES.SESSION_VERSION_LIMIT_REACHED,
@@ -1093,6 +1120,7 @@ export async function changePassword(
     );
   }
 
+  // 9. Verify the current password.
   const currentPasswordMatches = await bcrypt.compare(
     currentPassword,
     user.password
@@ -1106,6 +1134,7 @@ export async function changePassword(
     );
   }
 
+  // 10. Prevent choosing the current password as the new password.
   const sameAsCurrent = await bcrypt.compare(newPassword, user.password);
 
   if (sameAsCurrent) {
@@ -1116,8 +1145,10 @@ export async function changePassword(
     );
   }
 
+  // 11. Hash the new password.
   const passwordHash = await bcrypt.hash(newPassword, 12);
 
+  // 12. Update the password and atomically increment sessionVersion.
   const updatedUser = await updateUserPassword(user._id, passwordHash, {
     expectedSessionVersion: user.sessionVersion,
   });
@@ -1130,5 +1161,14 @@ export async function changePassword(
     );
   }
 
-  return toSafeUser(updatedUser);
+  // 13. Return only the safe User data and the context needed
+  // by the Session layer to issue a replacement Session.
+  return {
+    user: toSafeUser(updatedUser),
+
+    sessionContext: {
+      userId: updatedUser._id.toString(),
+      sessionVersion: updatedUser.sessionVersion,
+    },
+  };
 }

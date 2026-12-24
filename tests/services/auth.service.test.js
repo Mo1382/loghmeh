@@ -3037,7 +3037,30 @@ describe("resetPassword()", () => {
 // ============================================================================
 
 describe("changePassword()", () => {
-  const currentUser = { _id: TEST_USER_ID };
+  const currentUser = {
+    _id: TEST_USER_ID,
+    sessionVersion: 0,
+  };
+
+  const CURRENT_PASSWORD = "CurrentPassword123";
+  const NEW_PASSWORD = "NewPassword123";
+
+  const CURRENT_PASSWORD_ERROR_MESSAGE = "رمز عبور فعلی نادرست است.";
+
+  const INVALID_PASSWORD_ENCODING_MESSAGE =
+    "رمز عبور دارای کدگذاری نامعتبر است.";
+
+  const PASSWORD_BYTE_LIMIT_ERROR_MESSAGE =
+    "رمز عبور نباید بیشتر از ۷۲ بایت در UTF-8 باشد.";
+
+  const SESSION_VERSION_CONFLICT_MESSAGE =
+    "اطلاعات احراز هویت تغییر کرده است. لطفاً دوباره وارد شوید.";
+
+  const PASSWORD_CHANGE_CONFLICT_MESSAGE =
+    "اطلاعات احراز هویت هم‌زمان تغییر کرده است. لطفاً دوباره تلاش کنید.";
+
+  const INVALID_SESSION_VERSION_MESSAGE =
+    "امکان تغییر رمز عبور در وضعیت فعلی وجود ندارد.";
 
   it("rejects password change when the authentication guard fails", async () => {
     requireActiveAuthenticatedUser.mockRejectedValue(
@@ -3050,8 +3073,8 @@ describe("changePassword()", () => {
 
     await expectAppError(
       changePassword(null, {
-        currentPassword: "CurrentPassword123",
-        newPassword: "NewPassword123",
+        currentPassword: CURRENT_PASSWORD,
+        newPassword: NEW_PASSWORD,
       }),
       ERROR_CODES.UNAUTHORIZED,
       401,
@@ -3081,8 +3104,8 @@ describe("changePassword()", () => {
 
     await expectAppError(
       changePassword(invalidUser, {
-        currentPassword: "CurrentPassword123",
-        newPassword: "NewPassword123",
+        currentPassword: CURRENT_PASSWORD,
+        newPassword: NEW_PASSWORD,
       }),
       ERROR_CODES.INVALID_REQUEST,
       400,
@@ -3093,9 +3116,15 @@ describe("changePassword()", () => {
     expect(requireActiveAuthenticatedUser).toHaveBeenCalledWith(invalidUser);
 
     expect(findUserByIdWithPassword).not.toHaveBeenCalled();
+
     expectNoBcryptCalls();
+
     expect(updateUserPassword).not.toHaveBeenCalled();
   });
+
+  // ==========================================================================
+  // Current Password Validation
+  // ==========================================================================
 
   it("maps malformed current-password encoding to the generic current-password error", async () => {
     await expectAppError(
@@ -3105,30 +3134,36 @@ describe("changePassword()", () => {
       }),
       ERROR_CODES.CURRENT_PASSWORD_INCORRECT,
       400,
-      "رمز عبور فعلی نادرست است."
+      CURRENT_PASSWORD_ERROR_MESSAGE
     );
 
     expect(requireActiveAuthenticatedUser).toHaveBeenCalledWith(currentUser);
 
     expectNoBcryptCalls();
+
     expect(findUserByIdWithPassword).not.toHaveBeenCalled();
+
+    expect(updateUserPassword).not.toHaveBeenCalled();
   });
 
   it("maps a current password exceeding 72 bytes to the generic current-password error", async () => {
     await expectAppError(
       changePassword(currentUser, {
         currentPassword: "a".repeat(73),
-        newPassword: "NewPassword123",
+        newPassword: NEW_PASSWORD,
       }),
       ERROR_CODES.CURRENT_PASSWORD_INCORRECT,
       400,
-      "رمز عبور فعلی نادرست است."
+      CURRENT_PASSWORD_ERROR_MESSAGE
     );
 
     expect(requireActiveAuthenticatedUser).toHaveBeenCalledWith(currentUser);
 
     expectNoBcryptCalls();
+
     expect(findUserByIdWithPassword).not.toHaveBeenCalled();
+
+    expect(updateUserPassword).not.toHaveBeenCalled();
   });
 
   it("maps a non-string current password to the generic current-password error", async () => {
@@ -3139,14 +3174,21 @@ describe("changePassword()", () => {
       }),
       ERROR_CODES.CURRENT_PASSWORD_INCORRECT,
       400,
-      "رمز عبور فعلی نادرست است."
+      CURRENT_PASSWORD_ERROR_MESSAGE
     );
 
     expect(requireActiveAuthenticatedUser).toHaveBeenCalledWith(currentUser);
 
     expectNoBcryptCalls();
+
     expect(findUserByIdWithPassword).not.toHaveBeenCalled();
+
+    expect(updateUserPassword).not.toHaveBeenCalled();
   });
+
+  // ==========================================================================
+  // New Password Validation
+  // ==========================================================================
 
   it("returns the specific encoding error for malformed new-password UTF-16", async () => {
     await expectAppError(
@@ -3156,13 +3198,16 @@ describe("changePassword()", () => {
       }),
       ERROR_CODES.INVALID_PASSWORD_ENCODING,
       400,
-      "رمز عبور دارای کدگذاری نامعتبر است."
+      INVALID_PASSWORD_ENCODING_MESSAGE
     );
 
     expect(requireActiveAuthenticatedUser).toHaveBeenCalledWith(currentUser);
 
     expectNoBcryptCalls();
+
     expect(findUserByIdWithPassword).not.toHaveBeenCalled();
+
+    expect(updateUserPassword).not.toHaveBeenCalled();
   });
 
   it("returns the byte-limit error for a new password exceeding 72 bytes", async () => {
@@ -3173,13 +3218,16 @@ describe("changePassword()", () => {
       }),
       ERROR_CODES.PASSWORD_EXCEEDS_BCRYPT_LIMIT,
       400,
-      "رمز عبور نباید بیشتر از ۷۲ بایت در UTF-8 باشد."
+      PASSWORD_BYTE_LIMIT_ERROR_MESSAGE
     );
 
     expect(requireActiveAuthenticatedUser).toHaveBeenCalledWith(currentUser);
 
     expectNoBcryptCalls();
+
     expect(findUserByIdWithPassword).not.toHaveBeenCalled();
+
+    expect(updateUserPassword).not.toHaveBeenCalled();
   });
 
   it("returns the specific type error for a non-string new password", async () => {
@@ -3196,8 +3244,15 @@ describe("changePassword()", () => {
     expect(requireActiveAuthenticatedUser).toHaveBeenCalledWith(currentUser);
 
     expectNoBcryptCalls();
+
     expect(findUserByIdWithPassword).not.toHaveBeenCalled();
+
+    expect(updateUserPassword).not.toHaveBeenCalled();
   });
+
+  // ==========================================================================
+  // Account Eligibility
+  // ==========================================================================
 
   it.each([
     {
@@ -3249,20 +3304,28 @@ describe("changePassword()", () => {
 
     await expectAppError(
       changePassword(currentUser, {
-        currentPassword: "CurrentPassword123",
-        newPassword: "NewPassword123",
+        currentPassword: CURRENT_PASSWORD,
+        newPassword: NEW_PASSWORD,
       }),
       errorCode,
       statusCode,
       message
     );
 
+    expect(requireActiveAuthenticatedUser).toHaveBeenCalledWith(currentUser);
+
     expect(findUserByIdWithPassword).toHaveBeenCalledOnce();
+
     expect(findUserByIdWithPassword).toHaveBeenCalledWith(TEST_USER_ID);
 
     expectNoBcryptCalls();
+
     expect(updateUserPassword).not.toHaveBeenCalled();
   });
+
+  // ==========================================================================
+  // Persisted User Session Version Validation
+  // ==========================================================================
 
   it.each([
     {
@@ -3290,7 +3353,7 @@ describe("changePassword()", () => {
       sessionVersion: Number.MAX_SAFE_INTEGER + 1,
     },
   ])(
-    "rejects password change when sessionVersion is $description",
+    "rejects password change when the persisted sessionVersion is $description",
     async ({ sessionVersion }) => {
       findUserByIdWithPassword.mockResolvedValue(
         createUser({ sessionVersion })
@@ -3298,22 +3361,131 @@ describe("changePassword()", () => {
 
       await expectAppError(
         changePassword(currentUser, {
-          currentPassword: "CurrentPassword123",
-          newPassword: "NewPassword123",
+          currentPassword: CURRENT_PASSWORD,
+          newPassword: NEW_PASSWORD,
         }),
         ERROR_CODES.PASSWORD_CHANGE_CONFLICT,
         409,
-        "امکان تغییر رمز عبور در وضعیت فعلی وجود ندارد."
+        INVALID_SESSION_VERSION_MESSAGE
       );
+
+      expect(requireActiveAuthenticatedUser).toHaveBeenCalledWith(currentUser);
 
       expect(findUserByIdWithPassword).toHaveBeenCalledOnce();
 
+      expect(findUserByIdWithPassword).toHaveBeenCalledWith(TEST_USER_ID);
+
       expectNoBcryptCalls();
+
       expect(updateUserPassword).not.toHaveBeenCalled();
     }
   );
 
+  // ==========================================================================
+  // Current Session Version Validation
+  // ==========================================================================
+
+  it.each([
+    {
+      description: "an undefined value",
+      sessionVersion: undefined,
+    },
+    {
+      description: "a null value",
+      sessionVersion: null,
+    },
+    {
+      description: "a negative value",
+      sessionVersion: -1,
+    },
+    {
+      description: "a fractional value",
+      sessionVersion: 0.5,
+    },
+    {
+      description: "a non-numeric value",
+      sessionVersion: "0",
+    },
+    {
+      description: "a value outside the safe integer range",
+      sessionVersion: Number.MAX_SAFE_INTEGER + 1,
+    },
+  ])(
+    "rejects password change when the current Session version is $description",
+    async ({ sessionVersion }) => {
+      const invalidCurrentUser = {
+        ...currentUser,
+        sessionVersion,
+      };
+
+      const latestUser = createUser();
+
+      requireActiveAuthenticatedUser.mockResolvedValueOnce(latestUser);
+
+      findUserByIdWithPassword.mockResolvedValue(latestUser);
+
+      await expectAppError(
+        changePassword(invalidCurrentUser, {
+          currentPassword: CURRENT_PASSWORD,
+          newPassword: NEW_PASSWORD,
+        }),
+        ERROR_CODES.USER_LIFECYCLE_CONFLICT,
+        409,
+        SESSION_VERSION_CONFLICT_MESSAGE
+      );
+
+      expect(requireActiveAuthenticatedUser).toHaveBeenCalledWith(
+        invalidCurrentUser
+      );
+
+      expect(findUserByIdWithPassword).toHaveBeenCalledOnce();
+
+      expect(findUserByIdWithPassword).toHaveBeenCalledWith(TEST_USER_ID);
+
+      expectNoBcryptCalls();
+
+      expect(updateUserPassword).not.toHaveBeenCalled();
+    }
+  );
+
+  it("rejects password change when the current Session version does not match the latest User version", async () => {
+    const latestUser = createUser({
+      sessionVersion: 1,
+    });
+
+    requireActiveAuthenticatedUser.mockResolvedValueOnce(latestUser);
+
+    findUserByIdWithPassword.mockResolvedValue(latestUser);
+
+    await expectAppError(
+      changePassword(currentUser, {
+        currentPassword: CURRENT_PASSWORD,
+        newPassword: NEW_PASSWORD,
+      }),
+      ERROR_CODES.USER_LIFECYCLE_CONFLICT,
+      409,
+      SESSION_VERSION_CONFLICT_MESSAGE
+    );
+
+    expect(requireActiveAuthenticatedUser).toHaveBeenCalledOnce();
+
+    expect(requireActiveAuthenticatedUser).toHaveBeenCalledWith(currentUser);
+
+    expect(findUserByIdWithPassword).toHaveBeenCalledOnce();
+
+    expect(findUserByIdWithPassword).toHaveBeenCalledWith(TEST_USER_ID);
+
+    expectNoBcryptCalls();
+
+    expect(updateUserPassword).not.toHaveBeenCalled();
+  });
+
   it("rejects password change when sessionVersion reaches the maximum safe integer", async () => {
+    const maximumVersionUser = {
+      ...currentUser,
+      sessionVersion: Number.MAX_SAFE_INTEGER,
+    };
+
     findUserByIdWithPassword.mockResolvedValue(
       createUser({
         sessionVersion: Number.MAX_SAFE_INTEGER,
@@ -3321,44 +3493,56 @@ describe("changePassword()", () => {
     );
 
     await expectAppError(
-      changePassword(currentUser, {
-        currentPassword: "CurrentPassword123",
-        newPassword: "NewPassword123",
+      changePassword(maximumVersionUser, {
+        currentPassword: CURRENT_PASSWORD,
+        newPassword: NEW_PASSWORD,
       }),
       ERROR_CODES.SESSION_VERSION_LIMIT_REACHED,
       409,
-      "امکان تغییر رمز عبور در وضعیت فعلی وجود ندارد."
+      INVALID_SESSION_VERSION_MESSAGE
+    );
+
+    expect(requireActiveAuthenticatedUser).toHaveBeenCalledWith(
+      maximumVersionUser
     );
 
     expect(findUserByIdWithPassword).toHaveBeenCalledOnce();
 
     expectNoBcryptCalls();
+
     expect(updateUserPassword).not.toHaveBeenCalled();
   });
+
+  // ==========================================================================
+  // Password Comparison
+  // ==========================================================================
 
   it("rejects an incorrect current password without hashing or updating", async () => {
     const user = createUser();
 
     findUserByIdWithPassword.mockResolvedValue(user);
+
     bcryptCompare.mockResolvedValueOnce(false);
 
     await expectAppError(
       changePassword(currentUser, {
         currentPassword: "IncorrectPassword123",
-        newPassword: "NewPassword123",
+        newPassword: NEW_PASSWORD,
       }),
       ERROR_CODES.CURRENT_PASSWORD_INCORRECT,
       400,
-      "رمز عبور فعلی نادرست است."
+      CURRENT_PASSWORD_ERROR_MESSAGE
     );
 
     expect(bcryptCompare).toHaveBeenCalledOnce();
+
     expect(bcryptCompare).toHaveBeenCalledWith(
       "IncorrectPassword123",
       user.password
     );
 
     expect(bcryptHash).not.toHaveBeenCalled();
+
     expect(updateUserPassword).not.toHaveBeenCalled();
   });
 
@@ -3367,7 +3551,6 @@ describe("changePassword()", () => {
 
     findUserByIdWithPassword.mockResolvedValue(user);
 
-    // bcryptCompare.mockResolvedValueOnce(true).mockResolvedValueOnce(true);
     bcryptCompare.mockResolvedValue(true);
 
     await expectAppError(
@@ -3379,6 +3562,8 @@ describe("changePassword()", () => {
       400,
       "رمز عبور جدید باید با رمز عبور فعلی متفاوت باشد."
     );
+
+    expect(bcryptCompare).toHaveBeenCalledTimes(2);
 
     expect(bcryptCompare).toHaveBeenNthCalledWith(
       1,
@@ -3393,8 +3578,13 @@ describe("changePassword()", () => {
     );
 
     expect(bcryptHash).not.toHaveBeenCalled();
+
     expect(updateUserPassword).not.toHaveBeenCalled();
   });
+
+  // ==========================================================================
+  // Repository Update
+  // ==========================================================================
 
   it("rejects the password change when the repository update fails", async () => {
     const user = createUser();
@@ -3407,33 +3597,47 @@ describe("changePassword()", () => {
 
     await expectAppError(
       changePassword(currentUser, {
-        currentPassword: "CurrentPassword123",
-        newPassword: "NewPassword123",
+        currentPassword: CURRENT_PASSWORD,
+        newPassword: NEW_PASSWORD,
       }),
       ERROR_CODES.PASSWORD_CHANGE_CONFLICT,
       409,
-      "اطلاعات احراز هویت هم‌زمان تغییر کرده است. لطفاً دوباره تلاش کنید."
+      PASSWORD_CHANGE_CONFLICT_MESSAGE
     );
 
     expect(bcryptCompare).toHaveBeenCalledTimes(2);
+
     expect(bcryptHash).toHaveBeenCalledOnce();
 
+    expect(bcryptHash).toHaveBeenCalledWith(NEW_PASSWORD, 12);
+
     expect(updateUserPassword).toHaveBeenCalledOnce();
+
     expect(updateUserPassword).toHaveBeenCalledWith(
       user._id,
-      "hashed:NewPassword123",
-      { expectedSessionVersion: user.sessionVersion }
+      `hashed:${NEW_PASSWORD}`,
+      {
+        expectedSessionVersion: user.sessionVersion,
+      }
     );
   });
 
-  it("verifies the current password and updates a different new password", async () => {
+  // ==========================================================================
+  // Successful Password Change
+  // ==========================================================================
+
+  it("verifies the current password, updates the password, and returns a new Session context", async () => {
     const user = createUser();
-    const currentPassword = "CurrentPassword123";
-    const newPassword = "NewPassword123";
+
+    const currentPassword = CURRENT_PASSWORD;
+    const newPassword = NEW_PASSWORD;
+
+    const updatedAt = new Date("2026-01-03T00:00:00.000Z");
 
     const updatedUser = createUser({
       password: `hashed:${newPassword}`,
       sessionVersion: user.sessionVersion + 1,
+      updatedAt,
     });
 
     findUserByIdWithPassword.mockResolvedValue(user);
@@ -3447,35 +3651,69 @@ describe("changePassword()", () => {
       newPassword,
     });
 
-    expect(bcryptCompare).toHaveBeenCalledTimes(2);
+    // Authentication guard.
+    expect(requireActiveAuthenticatedUser).toHaveBeenCalledOnce();
+
+    expect(requireActiveAuthenticatedUser).toHaveBeenCalledWith(currentUser);
+
+    // User lookup.
+    expect(findUserByIdWithPassword).toHaveBeenCalledOnce();
+
+    expect(findUserByIdWithPassword).toHaveBeenCalledWith(user._id);
+
+    // Current password comparison.
     expect(bcryptCompare).toHaveBeenNthCalledWith(
       1,
       currentPassword,
       user.password
     );
 
+    // New password must differ from the current password.
     expect(bcryptCompare).toHaveBeenNthCalledWith(
       2,
       newPassword,
       user.password
     );
 
+    expect(bcryptCompare).toHaveBeenCalledTimes(2);
+
+    // New password hashing.
     expect(bcryptHash).toHaveBeenCalledOnce();
+
     expect(bcryptHash).toHaveBeenCalledWith(newPassword, 12);
 
+    // Atomic password update with the expected previous version.
     expect(updateUserPassword).toHaveBeenCalledOnce();
+
     expect(updateUserPassword).toHaveBeenCalledWith(
       user._id,
       `hashed:${newPassword}`,
-      { expectedSessionVersion: user.sessionVersion }
+      {
+        expectedSessionVersion: user.sessionVersion,
+      }
     );
 
-    expect(findUserByIdWithPassword).toHaveBeenCalledOnce();
-    expect(findUserByIdWithPassword).toHaveBeenCalledWith(user._id);
-
-    expect(result).toMatchObject({
-      id: user._id,
+    // The returned User must contain only approved safe fields.
+    expect(result.user).toMatchObject({
+      id: updatedUser._id.toString(),
+      username: updatedUser.username,
+      email: updatedUser.email,
+      updatedAt: updatedUser.updatedAt,
     });
+
+    expect(result.user).not.toHaveProperty("password");
+
+    expect(result.user).not.toHaveProperty("sessionVersion");
+
+    // The new Session context must use the updated User version.
+    expect(result.sessionContext).toEqual({
+      userId: updatedUser._id.toString(),
+      sessionVersion: updatedUser.sessionVersion,
+    });
+
+    // No raw Session token or password hash may be returned.
+    expect(result).not.toHaveProperty("token");
+
     expect(result).not.toHaveProperty("password");
   });
 });
