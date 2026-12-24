@@ -180,7 +180,7 @@ export default function ChangePasswordForm() {
     // Validate and handle a successful password change.
     if (isValidActionSuccessResponse(response)) {
       if (response.data.sessionReissued) {
-        router.replace("/profile");
+        router.replace("/profile/change-password/success");
       } else {
         // The password changed, but the current browser needs to log in again.
         setSessionReissueFailed(true);

@@ -42,3 +42,4 @@ export { default as AlertTriangleIcon } from "./AlertTriangle";
 export { default as ChevronUpIcon } from "./ChevronUp";
 export { default as MailIcon } from "./Mail";
 export { default as SupportIcon } from "./Support";
+export { default as ProfileIcon } from "./Profile";
