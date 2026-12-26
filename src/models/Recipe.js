@@ -72,6 +72,10 @@ const stepSchema = new mongoose.Schema(
       type: Number,
       required: true,
       min: 1,
+      validate: {
+        validator: Number.isSafeInteger,
+        message: "Step order must be a positive safe integer.",
+      },
     },
 
     title: {
@@ -260,8 +264,10 @@ const recipeSchema = new mongoose.Schema(
           validator: (items) =>
             items.length >= 1 &&
             items.length <= RECIPE_LIMITS.MAX_STEPS &&
-            items.every((step, index) => step.order === index + 1),
-          message: `A recipe must contain between 1 and ${RECIPE_LIMITS.MAX_STEPS} cooking steps, with sequential ordering.`,
+            (items.some(
+              (step) => !Number.isSafeInteger(step.order) || step.order < 1
+            ) ||
+              items.every((step, index) => step.order === index + 1)),
         },
       ],
     },
