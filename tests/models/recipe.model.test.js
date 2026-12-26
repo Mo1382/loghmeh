@@ -330,6 +330,45 @@ describe("Recipe model - slug", () => {
 
     expect(recipe.slug).toBe("chicken-pasta");
   });
+
+  test.each([{ slug: "chicken-pasta-2" }, { slug: "خوراک-مرغ-2" }])(
+    "accepts a valid slug: $slug",
+    async ({ slug }) => {
+      const recipe = buildValidRecipe({ slug });
+
+      await expectValidDocument(recipe);
+    }
+  );
+
+  test("accepts a slug at the maximum allowed length", async () => {
+    const recipe = buildValidRecipe({
+      slug: "a".repeat(RECIPE_LIMITS.MAX_SLUG_LENGTH),
+    });
+
+    await expectValidDocument(recipe);
+  });
+
+  test("rejects a slug longer than the maximum allowed length", async () => {
+    const recipe = buildValidRecipe({
+      slug: "a".repeat(RECIPE_LIMITS.MAX_SLUG_LENGTH + 1),
+    });
+
+    await expectValidationError(recipe, "slug");
+  });
+
+  test.each([
+    "-chicken-pasta",
+    "chicken-pasta-",
+    "chicken--pasta",
+    "chicken_pasta",
+    "chicken pasta",
+    "chicken.pasta",
+    "chicken@pasta",
+  ])("rejects a slug with an invalid format: %s", async (slug) => {
+    const recipe = buildValidRecipe({ slug });
+
+    await expectValidationError(recipe, "slug");
+  });
 });
 
 /**

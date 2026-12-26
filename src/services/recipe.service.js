@@ -7,6 +7,10 @@ import {
   USER_STATS,
 } from "@/constants/enums";
 
+import { SLUG_PATTERN } from "@/constants/regex";
+
+import { RECIPE_LIMITS } from "@/constants/enums";
+
 import { ERROR_CODES } from "@/constants/error-codes";
 
 import {
@@ -189,7 +193,15 @@ export function normalizeSlug(slug) {
 
   const normalized = slug.trim().toLowerCase();
 
-  return normalized || null;
+  if (
+    !normalized ||
+    normalized.length > RECIPE_LIMITS.MAX_SLUG_LENGTH ||
+    !SLUG_PATTERN.test(normalized)
+  ) {
+    return null;
+  }
+
+  return normalized;
 }
 
 /**

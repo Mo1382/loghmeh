@@ -21,6 +21,10 @@ import { assertValidObjectId } from "@/lib/validation/object-id";
 
 import { pickAllowedFields } from "@/lib/validation/fields";
 
+import { CATEGORY_LIMITS } from "@/constants/enums";
+
+import { SLUG_PATTERN } from "@/constants/regex";
+
 const MUTABLE_CATEGORY_FIELDS = Object.freeze([
   "name",
   "slug",
@@ -83,6 +87,17 @@ function normalizeCategorySlug(slug) {
     throw new AppError(
       ERROR_CODES.INVALID_REQUEST,
       "شناسه متنی دسته‌بندی نمی‌تواند خالی باشد.",
+      { statusCode: 400 }
+    );
+  }
+
+  if (
+    normalizedSlug.length > CATEGORY_LIMITS.MAX_SLUG_LENGTH ||
+    !SLUG_PATTERN.test(normalizedSlug)
+  ) {
+    throw new AppError(
+      ERROR_CODES.INVALID_REQUEST,
+      "قالب شناسه متنی دسته‌بندی نامعتبر است.",
       { statusCode: 400 }
     );
   }
@@ -490,7 +505,7 @@ export async function activateCategory(currentUser, categoryId) {
 export async function incrementRecipeCount(categoryId, amount = 1, session) {
   assertValidObjectId(categoryId, "category ID");
 
-  if (!Number.isInteger(amount) || amount === 0) {
+  if (!Number.isSafeInteger(amount) || amount === 0) {
     throw new AppError(
       ERROR_CODES.INVALID_REQUEST,
       "تغییر تعداد دستورهای پخت نامعتبر است.",

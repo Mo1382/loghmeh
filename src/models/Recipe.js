@@ -8,6 +8,8 @@ import {
 
 import { DECIMAL_TOLERANCE } from "@/constants/regex";
 
+import { SLUG_PATTERN } from "@/constants/regex";
+
 function hasAtMostTwoDecimalPlaces(value) {
   if (!Number.isFinite(value)) {
     return false;
@@ -183,6 +185,9 @@ const recipeSchema = new mongoose.Schema(
       lowercase: true,
       trim: true,
       unique: true,
+      minlength: 1,
+      maxlength: RECIPE_LIMITS.MAX_SLUG_LENGTH,
+      match: [SLUG_PATTERN, "Recipe slug contains invalid characters."],
     },
 
     description: {

@@ -140,19 +140,20 @@ export function setCategoryActive(categoryId, isActive, session) {
 }
 
 export function incrementRecipeCount(categoryId, delta = 1, session) {
-  if (!Number.isInteger(delta) || delta === 0) {
-    throw new Error("Category recipe count delta must be a non-zero integer.");
+  if (!Number.isSafeInteger(delta) || delta === 0) {
+    throw new Error(
+      "Category recipe count delta must be a non-zero safe integer."
+    );
   }
 
   const filter = {
     _id: categoryId,
+    "stats.recipeCount": {
+      $gte: delta < 0 ? Math.abs(delta) : 0,
+      $lte:
+        delta > 0 ? Number.MAX_SAFE_INTEGER - delta : Number.MAX_SAFE_INTEGER,
+    },
   };
-
-  if (delta < 0) {
-    filter["stats.recipeCount"] = {
-      $gte: Math.abs(delta),
-    };
-  }
 
   const query = Category.findOneAndUpdate(
     filter,

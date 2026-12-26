@@ -8,3 +8,5 @@ export const X_PATTERN = /^https:\/\/(www\.)?(x\.com|twitter\.com)\//i;
 export const EMAIL_PATTERN = /^(?!.*\.\.)[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export const DECIMAL_TOLERANCE = 1e-10;
+
+export const SLUG_PATTERN = /^[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*$/u;

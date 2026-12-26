@@ -76,6 +76,7 @@ export const RECIPE_LIMITS = Object.freeze({
   MAX_INGREDIENT_NAME_LENGTH: 100,
   MAX_STEP_TITLE_LENGTH: 100,
   MAX_STEP_DESCRIPTION_LENGTH: 2000,
+  MAX_SLUG_LENGTH: 128,
 });
 
 export const CURSOR_RESOURCES = Object.freeze({
@@ -124,4 +125,8 @@ export const COMMENT_STATS = Object.freeze({
 export const FOLLOW_LIST_TYPES = Object.freeze({
   FOLLOWING: "FOLLOWING",
   FOLLOWERS: "FOLLOWERS",
+});
+
+export const CATEGORY_LIMITS = Object.freeze({
+  MAX_SLUG_LENGTH: 64,
 });
