@@ -6,6 +6,18 @@ import {
   RECIPE_LIMITS,
 } from "@/constants/enums";
 
+import { DECIMAL_TOLERANCE } from "@/constants/regex";
+
+function hasAtMostTwoDecimalPlaces(value) {
+  if (!Number.isFinite(value)) {
+    return false;
+  }
+
+  const rounded = Math.round(value * 100) / 100;
+
+  return Math.abs(value - rounded) <= DECIMAL_TOLERANCE;
+}
+
 const ingredientSchema = new mongoose.Schema(
   {
     name: {
@@ -19,7 +31,8 @@ const ingredientSchema = new mongoose.Schema(
       type: Number,
       default: null,
       validate: {
-        validator: (value) => value === null || value > 0,
+        validator: (value) =>
+          value === null || (Number.isFinite(value) && value > 0),
         message: "Quantity must be greater than 0.",
       },
     },
@@ -33,7 +46,7 @@ const ingredientSchema = new mongoose.Schema(
   { _id: false }
 );
 
-ingredientSchema.pre("validate", function (next) {
+ingredientSchema.pre("validate", function () {
   if (this.unit === "به مقدار کافی") {
     if (this.quantity !== null) {
       this.invalidate(
@@ -41,14 +54,16 @@ ingredientSchema.pre("validate", function (next) {
         "Quantity must be null when the unit is 'به مقدار کافی'."
       );
     }
-  } else if (this.quantity === null) {
+
+    return;
+  }
+
+  if (this.quantity === null) {
     this.invalidate(
       "quantity",
       "Quantity is required when the unit is not 'به مقدار کافی'."
     );
   }
-
-  next();
 });
 
 const stepSchema = new mongoose.Schema(
@@ -76,6 +91,10 @@ const stepSchema = new mongoose.Schema(
   { _id: false }
 );
 
+function isNonNegativeSafeInteger(value) {
+  return Number.isSafeInteger(value) && value >= 0;
+}
+
 const recipeStatsSchema = new mongoose.Schema(
   {
     averageRating: {
@@ -83,30 +102,50 @@ const recipeStatsSchema = new mongoose.Schema(
       default: 0,
       min: 0,
       max: 5,
+      validate: {
+        validator: hasAtMostTwoDecimalPlaces,
+        message: "Average rating must have at most two decimal places.",
+      },
     },
 
     ratingCount: {
       type: Number,
       default: 0,
       min: 0,
+      validate: {
+        validator: isNonNegativeSafeInteger,
+        message: "Rating count must be a non-negative safe integer.",
+      },
     },
 
     ratingSum: {
       type: Number,
       default: 0,
       min: 0,
+      validate: {
+        validator: isNonNegativeSafeInteger,
+        message: "Rating sum must be a non-negative safe integer.",
+      },
     },
 
     commentCount: {
       type: Number,
       default: 0,
       min: 0,
+      validate: {
+        validator: isNonNegativeSafeInteger,
+        message: "Comment count must be a non-negative safe integer.",
+      },
     },
 
     viewCount: {
       type: Number,
       default: 0,
       min: 0,
+      validate: {
+        validator: isNonNegativeSafeInteger,
+        message: "View count must be a non-negative safe integer.",
+      },
     },
   },
   { _id: false }
@@ -137,9 +176,9 @@ const recipeSchema = new mongoose.Schema(
     slug: {
       type: String,
       required: true,
-      unique: true,
       lowercase: true,
       trim: true,
+      unique: true,
     },
 
     description: {
@@ -168,8 +207,8 @@ const recipeSchema = new mongoose.Schema(
       required: true,
       min: 1,
       validate: {
-        validator: (value) => Number.isInteger(value),
-        message: "Preparation time must be a positive integer.",
+        validator: Number.isSafeInteger,
+        message: "Preparation time must be a positive safe integer.",
       },
     },
 
@@ -231,6 +270,10 @@ const recipeSchema = new mongoose.Schema(
       type: Number,
       default: null,
       min: 0,
+      validate: {
+        validator: (value) => value === null || Number.isFinite(value),
+        message: "Calories must be a finite number.",
+      },
     },
 
     stats: {
@@ -253,26 +296,20 @@ const recipeSchema = new mongoose.Schema(
 recipeSchema.index({
   authorId: 1,
   createdAt: -1,
+  _id: -1,
 });
 
 recipeSchema.index({
   categoryId: 1,
   createdAt: -1,
+  _id: -1,
 });
 
 recipeSchema.index({
   categoryId: 1,
   "stats.viewCount": -1,
+  _id: -1,
 });
-
-recipeSchema.index(
-  {
-    slug: 1,
-  },
-  {
-    unique: true,
-  }
-);
 
 recipeSchema.index({
   "stats.averageRating": -1,
