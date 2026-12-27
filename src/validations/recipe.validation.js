@@ -46,14 +46,11 @@ const servingsSchema = z
   .min(1, "تعداد وعده باید حداقل ۱ باشد.")
   .max(100, "تعداد وعده نباید بیشتر از ۱۰۰ باشد.");
 
-const imageSchema = z
+const imageKeySchema = z
   .string()
   .trim()
-  .url("نشانی تصویر باید معتبر باشد.")
-  .refine(
-    (value) => value.startsWith("https://"),
-    "نشانی تصویر باید از HTTPS استفاده کند."
-  );
+  .min(1, "تصویر دستور پخت الزامی است.")
+  .max(MEDIA_LIMITS.MAX_FILE_KEY_LENGTH, "شناسه فایل تصویر نامعتبر است.");
 
 const caloriesSchema = z.number().min(0, "کالری نمی‌تواند منفی باشد.");
 
@@ -214,7 +211,7 @@ export const createRecipeSchema = z
 
     defaultServings: servingsSchema,
 
-    image: imageSchema,
+    imageKey: imageKeySchema,
 
     ingredients: ingredientsSchema,
 
@@ -253,7 +250,7 @@ export const updateRecipeSchema = z
 
     defaultServings: servingsSchema.optional(),
 
-    image: imageSchema.optional(),
+    imageKey: imageKeySchema.optional(),
 
     ingredients: ingredientsSchema.optional(),
 

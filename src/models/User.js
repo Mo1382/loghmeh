@@ -165,14 +165,11 @@ const userSchema = new mongoose.Schema(
      *
      * Only HTTPS URLs are accepted.
      */
-    avatar: {
+    avatarKey: {
       type: String,
       default: null,
       trim: true,
-      validate: {
-        validator: isValidHttpsUrl,
-        message: "آدرس تصویر پروفایل باید یک URL معتبر با پروتکل HTTPS باشد.",
-      },
+      maxlength: MEDIA_LIMITS.MAX_FILE_KEY_LENGTH,
     },
 
     /**

@@ -17,16 +17,32 @@ function isNonNegativeSafeInteger(value) {
  * Rejects external paths, empty path segments,
  * and directory traversal segments.
  */
-function isValidIconPath(value) {
-  if (!/^\/[a-zA-Z0-9/_\-.]+$/.test(value)) {
+/**
+ * Validate a public UploadThing file URL.
+ *
+ * Only accepts HTTPS URLs from the application's
+ * UploadThing CDN hostname and public file paths.
+ */
+function isValidUploadThingIconUrl(value) {
+  if (typeof value !== "string") {
     return false;
   }
 
-  const segments = value.slice(1).split("/");
+  try {
+    const url = new URL(value);
 
-  return segments.every(
-    (segment) => segment !== "" && segment !== "." && segment !== ".."
-  );
+    return (
+      url.protocol === "https:" &&
+      url.hostname === UPLOADTHING_HOST &&
+      url.port === "" &&
+      !url.username &&
+      !url.password &&
+      /^\/f\/[^/]+$/.test(url.pathname) &&
+      !url.hash
+    );
+  } catch {
+    return false;
+  }
 }
 
 const categoryStatsSchema = new mongoose.Schema(
@@ -66,15 +82,12 @@ const categorySchema = new mongoose.Schema(
       match: [SLUG_PATTERN, "Category slug contains invalid characters."],
     },
 
-    icon: {
+    iconKey: {
       type: String,
       required: true,
       trim: true,
-      maxlength: 255,
-      validate: {
-        validator: isValidIconPath,
-        message: "Icon path must be a valid local absolute path.",
-      },
+      minlength: 1,
+      maxlength: MEDIA_LIMITS.MAX_FILE_KEY_LENGTH,
     },
 
     order: {
@@ -105,13 +118,13 @@ const categorySchema = new mongoose.Schema(
 
 // Indexes
 
-// For administrative and customer-facing category sorting.
+// For sorting all categories in the Admin Panel.
 categorySchema.index({
   order: 1,
   _id: 1,
 });
 
-// For active category queries and deterministic sorting.
+// For retrieving active categories in display order on the customer-facing website.
 categorySchema.index({
   isActive: 1,
   order: 1,

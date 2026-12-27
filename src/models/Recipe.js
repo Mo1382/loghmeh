@@ -6,6 +6,8 @@ import {
   RECIPE_LIMITS,
 } from "@/constants/enums";
 
+import { MEDIA_LIMITS } from "@/constants/media";
+
 import { DECIMAL_TOLERANCE } from "@/constants/regex";
 
 import { SLUG_PATTERN } from "@/constants/regex";
@@ -232,21 +234,12 @@ const recipeSchema = new mongoose.Schema(
       },
       default: 1,
     },
-    image: {
+    imageKey: {
       type: String,
       required: true,
       trim: true,
-      validate: {
-        validator: (value) => {
-          try {
-            const url = new URL(value);
-            return url.protocol === "https:";
-          } catch {
-            return false;
-          }
-        },
-        message: "Image URL must be a valid HTTPS URL.",
-      },
+      minlength: 1,
+      maxlength: MEDIA_LIMITS.MAX_FILE_KEY_LENGTH,
     },
 
     ingredients: {

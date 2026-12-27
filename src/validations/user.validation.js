@@ -30,10 +30,13 @@ const bioSchema = z
   .trim()
   .max(300, "معرفی‌نامه نباید بیشتر از ۳۰۰ کاراکتر باشد.");
 
-const avatarSchema = z
+const avatarKeySchema = z
   .string()
   .trim()
-  .refine(isHttpsUrl, "نشانی تصویر پروفایل باید از HTTPS استفاده کند.");
+  .min(1, "شناسه تصویر پروفایل نامعتبر است.")
+  .max(MEDIA_LIMITS.MAX_FILE_KEY_LENGTH)
+  .nullable()
+  .optional();
 
 const optionalAvatarSchema = avatarSchema.nullable().optional();
 
@@ -89,7 +92,7 @@ const socialLinksSchema = z
 
 export const updateUserProfileSchema = z
   .object({
-    avatar: optionalAvatarSchema,
+    avatarKey: avatarKeySchema,
     bio: bioSchema.optional(),
     socialLinks: socialLinksSchema,
   })
