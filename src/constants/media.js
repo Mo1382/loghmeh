@@ -27,4 +27,5 @@ export const MEDIA_MIME_TYPES = Object.freeze([
 
 export const MEDIA_LIMITS = Object.freeze({
   MAX_FILE_KEY_LENGTH: 255,
+  MAX_FILE_SIZE_BYTES: 5 * 1024 * 1024,
 });

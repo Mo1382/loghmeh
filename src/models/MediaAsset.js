@@ -174,6 +174,7 @@ const mediaAssetSchema = new mongoose.Schema(
       type: Number,
       required: true,
       min: 1,
+      max: MEDIA_LIMITS.MAX_FILE_SIZE_BYTES,
       immutable: true,
       validate: {
         validator: Number.isSafeInteger,
