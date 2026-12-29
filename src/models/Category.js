@@ -4,45 +4,13 @@ import { CATEGORY_LIMITS } from "@/constants/enums";
 
 import { SLUG_PATTERN } from "@/constants/regex";
 
+import { MEDIA_LIMITS } from "@/constants/media";
+
 /**
  * Check whether a value is a non-negative safe integer.
  */
 function isNonNegativeSafeInteger(value) {
   return Number.isSafeInteger(value) && value >= 0;
-}
-
-/**
- * Validate a local absolute icon path.
- *
- * Rejects external paths, empty path segments,
- * and directory traversal segments.
- */
-/**
- * Validate a public UploadThing file URL.
- *
- * Only accepts HTTPS URLs from the application's
- * UploadThing CDN hostname and public file paths.
- */
-function isValidUploadThingIconUrl(value) {
-  if (typeof value !== "string") {
-    return false;
-  }
-
-  try {
-    const url = new URL(value);
-
-    return (
-      url.protocol === "https:" &&
-      url.hostname === UPLOADTHING_HOST &&
-      url.port === "" &&
-      !url.username &&
-      !url.password &&
-      /^\/f\/[^/]+$/.test(url.pathname) &&
-      !url.hash
-    );
-  } catch {
-    return false;
-  }
 }
 
 const categoryStatsSchema = new mongoose.Schema(

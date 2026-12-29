@@ -6,6 +6,8 @@ import {
 
 import { z } from "zod";
 
+import { MEDIA_LIMITS } from "@/constants/media";
+
 /**
  * --------------------------------------------------------------------------
  * Reusable Fields

@@ -8,7 +8,8 @@ import {
 } from "@/constants/regex";
 
 import { normalizeUsername } from "@/lib/normalization/normalizeUsername";
-import { isHttpsUrl } from "@/lib/validation/isHttpsUrl";
+
+import { MEDIA_LIMITS } from "@/constants/media";
 
 export const usernameSchema = z
   .string()
@@ -37,8 +38,6 @@ const avatarKeySchema = z
   .max(MEDIA_LIMITS.MAX_FILE_KEY_LENGTH)
   .nullable()
   .optional();
-
-const optionalAvatarSchema = avatarSchema.nullable().optional();
 
 /**
  * Social link validation.
@@ -98,7 +97,7 @@ export const updateUserProfileSchema = z
   })
   .strict()
   .superRefine((data, ctx) => {
-    for (const field of ["avatar", "bio", "socialLinks"]) {
+    for (const field of ["avatarKey", "bio", "socialLinks"]) {
       if (Object.hasOwn(data, field) && data[field] === undefined) {
         ctx.addIssue({
           code: "custom",

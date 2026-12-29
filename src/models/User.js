@@ -12,6 +12,8 @@ import {
 } from "@/constants/regex";
 import { normalizeUsername } from "@/lib/normalization/normalizeUsername";
 
+import { MEDIA_LIMITS } from "@/constants/media";
+
 /**
  * --------------------------------------------------------------------------
  * Validators
@@ -161,14 +163,15 @@ const userSchema = new mongoose.Schema(
     },
 
     /**
-     * Optional profile image.
+     * Optional UploadThing file key for the user's profile image.
      *
-     * Only HTTPS URLs are accepted.
+     * The corresponding public URL is resolved through MediaAsset.
      */
     avatarKey: {
       type: String,
       default: null,
       trim: true,
+      minlength: 1,
       maxlength: MEDIA_LIMITS.MAX_FILE_KEY_LENGTH,
     },
 

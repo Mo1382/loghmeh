@@ -18,6 +18,8 @@ import {
 
 import { DECIMAL_TOLERANCE } from "@/constants/regex";
 
+import { MEDIA_LIMITS } from "@/constants/media";
+
 let mongoServer;
 
 /**
@@ -66,7 +68,7 @@ function buildValidRecipe(overrides = {}) {
       "A delicious chicken pasta recipe prepared with fresh ingredients.",
     difficulty: DIFFICULTIES[0],
     preparationTime: 30,
-    image: "https://example.com/recipes/chicken-pasta.jpg",
+    imageKey: "recipe-file-key-123",
     ingredients: [
       {
         name: "Pasta",
@@ -198,7 +200,7 @@ describe("Recipe model - required fields", () => {
     "description",
     "difficulty",
     "preparationTime",
-    "image",
+    "imageKey",
   ])("requires %s", async (field) => {
     const recipe = buildValidRecipe({
       [field]: undefined,
@@ -215,7 +217,7 @@ describe("Recipe model - required fields", () => {
     "description",
     "difficulty",
     "preparationTime",
-    "image",
+    "imageKey",
     "ingredients",
     "steps",
   ])("requires %s when explicitly set to null", async (field) => {
@@ -555,49 +557,51 @@ describe("Recipe model - defaultServings", () => {
 
 /**
  * ============================================================================
- * Image
+ * Image key
  * ============================================================================
  */
 
-describe("Recipe model - image", () => {
-  test("accepts a valid HTTPS URL", async () => {
+describe("Recipe model - imageKey", () => {
+  test("accepts a valid image file key", async () => {
     const recipe = buildValidRecipe({
-      image: "https://example.com/recipe.jpg",
+      imageKey: "recipe-file-key-123",
     });
 
     await expectValidDocument(recipe);
   });
 
-  test("trims surrounding whitespace", () => {
+  test("trims surrounding whitespace", async () => {
     const recipe = buildValidRecipe({
-      image: "  https://example.com/recipe.jpg  ",
+      imageKey: "  recipe-file-key-123  ",
     });
 
-    expect(recipe.image).toBe("https://example.com/recipe.jpg");
+    await expectValidDocument(recipe);
+
+    expect(recipe.imageKey).toBe("recipe-file-key-123");
   });
 
-  test("rejects an HTTP URL", async () => {
+  test("rejects a missing image key", async () => {
     const recipe = buildValidRecipe({
-      image: "http://example.com/recipe.jpg",
+      imageKey: undefined,
     });
 
-    await expectValidationError(recipe, "image");
+    await expectValidationError(recipe, "imageKey");
   });
 
-  test("rejects an invalid URL", async () => {
+  test("rejects an empty image key", async () => {
     const recipe = buildValidRecipe({
-      image: "not-a-url",
+      imageKey: "",
     });
 
-    await expectValidationError(recipe, "image");
+    await expectValidationError(recipe, "imageKey");
   });
 
-  test("rejects an empty URL", async () => {
+  test("rejects an image key exceeding the maximum length", async () => {
     const recipe = buildValidRecipe({
-      image: "",
+      imageKey: "a".repeat(MEDIA_LIMITS.MAX_FILE_KEY_LENGTH + 1),
     });
 
-    await expectValidationError(recipe, "image");
+    await expectValidationError(recipe, "imageKey");
   });
 });
 

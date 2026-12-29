@@ -5,6 +5,8 @@ import {
   usernameSchema,
 } from "@/validations/user.validation";
 
+import { MEDIA_LIMITS } from "@/constants/media";
+
 /**
  * ============================================================================
  * Test Helpers
@@ -157,12 +159,12 @@ describe("updateUserProfileSchema", () => {
       expect(result.data.bio).toBe("Cooking");
     });
 
-    test("accepts an update containing only avatar", () => {
+    test("accepts an update containing only avatarKey", () => {
       const result = expectValid(updateUserProfileSchema, {
-        avatar: "https://example.com/avatar.jpg",
+        avatarKey: "avatar-file-key-123",
       });
 
-      expect(result.data.avatar).toBe("https://example.com/avatar.jpg");
+      expect(result.data.avatarKey).toBe("avatar-file-key-123");
     });
 
     test("accepts an update containing only socialLinks", () => {
@@ -215,7 +217,7 @@ describe("updateUserProfileSchema", () => {
   });
 
   describe("Explicit undefined values", () => {
-    test.each(["avatar", "bio", "socialLinks"])(
+    test.each(["avatarKey", "bio", "socialLinks"])(
       "rejects explicitly undefined %s",
       (field) => {
         const result = expectInvalid(updateUserProfileSchema, {
@@ -229,85 +231,65 @@ describe("updateUserProfileSchema", () => {
 
   /**
    * --------------------------------------------------------------------------
-   * Avatar
+   * avatarKey
    * --------------------------------------------------------------------------
    */
 
-  describe("avatar", () => {
-    test("accepts a valid HTTPS URL", () => {
-      expectValid(updateUserProfileSchema, {
-        avatar: "https://example.com/avatar.jpg",
+  describe("avatarKey", () => {
+    test("accepts a valid avatar file key", () => {
+      const result = expectValid(updateUserProfileSchema, {
+        avatarKey: "avatar-file-key-123",
       });
+
+      expect(result.data.avatarKey).toBe("avatar-file-key-123");
     });
 
     test("trims surrounding whitespace", () => {
       const result = expectValid(updateUserProfileSchema, {
-        avatar: "  https://example.com/avatar.jpg  ",
+        avatarKey: "  avatar-file-key-123  ",
       });
 
-      expect(result.data.avatar).toBe("https://example.com/avatar.jpg");
+      expect(result.data.avatarKey).toBe("avatar-file-key-123");
     });
 
     test("accepts null to clear the avatar", () => {
       const result = expectValid(updateUserProfileSchema, {
-        avatar: null,
+        avatarKey: null,
       });
 
-      expect(result.data.avatar).toBeNull();
+      expect(result.data.avatarKey).toBeNull();
     });
 
-    test("rejects an empty avatar string", () => {
+    test("rejects an empty avatar key", () => {
       const result = expectInvalid(updateUserProfileSchema, {
-        avatar: "",
+        avatarKey: "",
       });
 
-      expect(hasIssueAtPath(result, ["avatar"])).toBe(true);
+      expect(hasIssueAtPath(result, ["avatarKey"])).toBe(true);
     });
 
-    test("rejects HTTP URLs with the HTTPS validation message", () => {
+    test("rejects a non-string, non-null avatar key", () => {
       const result = expectInvalid(updateUserProfileSchema, {
-        avatar: "http://example.com/avatar.jpg",
+        avatarKey: 123,
       });
 
-      expect(result.error.issues).toContainEqual(
-        expect.objectContaining({
-          path: ["avatar"],
-          message: "نشانی تصویر پروفایل باید از HTTPS استفاده کند.",
-        })
-      );
+      expect(hasIssueAtPath(result, ["avatarKey"])).toBe(true);
     });
 
-    test.each([
-      "https://user@example.com/avatar.jpg",
-      "https://:pass@example.com/avatar.jpg",
-      "https://user:pass@example.com/avatar.jpg",
-    ])("rejects HTTPS URLs containing credentials: %s", (url) => {
+    test("rejects an avatar key exceeding the maximum length", () => {
       const result = expectInvalid(updateUserProfileSchema, {
-        avatar: url,
+        avatarKey: "a".repeat(MEDIA_LIMITS.MAX_FILE_KEY_LENGTH + 1),
       });
 
-      expect(result.error.issues).toContainEqual(
-        expect.objectContaining({
-          path: ["avatar"],
-          message: "نشانی تصویر پروفایل باید از HTTPS استفاده کند.",
-        })
-      );
+      expect(hasIssueAtPath(result, ["avatarKey"])).toBe(true);
     });
 
-    test("rejects malformed URLs", () => {
+    test("rejects the old avatar field", () => {
       const result = expectInvalid(updateUserProfileSchema, {
-        avatar: "not-a-url",
+        avatar: "https://example.com/avatar.jpg",
       });
 
-      expect(hasIssueAtPath(result, ["avatar"])).toBe(true);
-    });
-
-    test("rejects non-string, non-null values", () => {
-      const result = expectInvalid(updateUserProfileSchema, {
-        avatar: 123,
-      });
-
-      expect(hasIssueAtPath(result, ["avatar"])).toBe(true);
+      expect(result.success).toBe(false);
     });
   });
 

@@ -82,7 +82,7 @@ async function createFixture(overrides = {}) {
       overrides.accountStatus ?? ACCOUNT_STATUSES.PENDING_VERIFICATION,
     emailVerified: overrides.emailVerified ?? false,
     sessionVersion: overrides.sessionVersion ?? 0,
-    avatar: overrides.avatar ?? null,
+    avatarKey: overrides.avatarKey ?? null,
     bio: overrides.bio ?? "",
     socialLinks: overrides.socialLinks ?? undefined,
     stats: {

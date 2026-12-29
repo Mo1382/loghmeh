@@ -28,7 +28,7 @@ import { SLUG_PATTERN } from "@/constants/regex";
 const MUTABLE_CATEGORY_FIELDS = Object.freeze([
   "name",
   "slug",
-  "icon",
+  "iconKey",
   "order",
 ]);
 
@@ -312,8 +312,8 @@ export async function createCategory(currentUser, categoryData) {
       name,
       slug,
 
-      ...(sanitizedData.icon !== undefined && {
-        icon: sanitizedData.icon,
+      ...(sanitizedData.iconKey !== undefined && {
+        iconKey: sanitizedData.iconKey,
       }),
 
       ...(sanitizedData.order !== undefined && {

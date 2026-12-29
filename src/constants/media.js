@@ -17,6 +17,14 @@ export const MEDIA_ENTITY_TYPES = Object.freeze({
   CATEGORY: "CATEGORY",
 });
 
+export const MEDIA_MIME_TYPES = Object.freeze([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/avif",
+  "image/gif",
+]);
+
 export const MEDIA_LIMITS = Object.freeze({
   MAX_FILE_KEY_LENGTH: 255,
 });

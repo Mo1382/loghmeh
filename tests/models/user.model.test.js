@@ -12,6 +12,8 @@ import {
   findIndexByFields,
 } from "../helpers/mongoose-validation-helpers";
 
+import { MEDIA_LIMITS } from "@/constants/media";
+
 let mongoServer;
 
 /**
@@ -87,10 +89,10 @@ describe("User model - defaults", () => {
     expect(user.sessionVersion).toBe(0);
   });
 
-  test("defaults avatar to null", () => {
+  test("defaults avatarKey to null", () => {
     const user = buildValidUser();
 
-    expect(user.avatar).toBeNull();
+    expect(user.avatarKey).toBeNull();
   });
 
   test("defaults bio to an empty string", () => {
@@ -437,45 +439,49 @@ describe("User model - password", () => {
  * --------------------------------------------------------------------------
  */
 
-describe("User model - avatar", () => {
-  test("accepts a valid HTTPS URL", async () => {
+describe("User model - avatarKey", () => {
+  test("accepts a valid avatar file key", async () => {
     const user = buildValidUser({
-      avatar: "https://example.com/avatar.jpg",
+      avatarKey: "avatar-file-key-123",
     });
 
     await expectValidDocument(user);
   });
 
-  test("trims surrounding whitespace", () => {
+  test("trims surrounding whitespace", async () => {
     const user = buildValidUser({
-      avatar: "  https://example.com/avatar.jpg  ",
-    });
-
-    expect(user.avatar).toBe("https://example.com/avatar.jpg");
-  });
-
-  test("accepts null", async () => {
-    const user = buildValidUser({
-      avatar: null,
+      avatarKey: "  avatar-file-key-123  ",
     });
 
     await expectValidDocument(user);
+
+    expect(user.avatarKey).toBe("avatar-file-key-123");
   });
 
-  test("rejects an HTTP URL", async () => {
+  test("accepts null to clear the avatar", async () => {
     const user = buildValidUser({
-      avatar: "http://example.com/avatar.jpg",
+      avatarKey: null,
     });
 
-    await expectValidationError(user, "avatar");
+    await expectValidDocument(user);
+
+    expect(user.avatarKey).toBeNull();
   });
 
-  test("rejects an invalid URL", async () => {
+  test("rejects an empty avatar key", async () => {
     const user = buildValidUser({
-      avatar: "not-a-url",
+      avatarKey: "",
     });
 
-    await expectValidationError(user, "avatar");
+    await expectValidationError(user, "avatarKey");
+  });
+
+  test("rejects an avatar key exceeding the maximum length", async () => {
+    const user = buildValidUser({
+      avatarKey: "a".repeat(MEDIA_LIMITS.MAX_FILE_KEY_LENGTH + 1),
+    });
+
+    await expectValidationError(user, "avatarKey");
   });
 });
 

@@ -82,7 +82,7 @@ const MUTABLE_RECIPE_FIELDS = Object.freeze([
   "difficulty",
   "preparationTime",
   "defaultServings",
-  "image",
+  "imageKey",
   "ingredients",
   "steps",
   "calories",
