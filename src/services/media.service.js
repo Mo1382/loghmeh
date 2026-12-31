@@ -3,6 +3,7 @@ import "server-only";
 import {
   attachUploadedMediaAsset,
   createMediaAsset,
+  findAttachedRecipeImageMediaAssets,
   findAttachedUserAvatarMediaAssets,
   findMediaAssetByFileKey,
   findMediaAssetById,
@@ -180,6 +181,32 @@ function isAttachedUserAvatarMediaAsset(mediaAsset, userId, avatarKey) {
     mediaAsset.status === MEDIA_STATUSES.ATTACHED &&
     mediaAsset.attachedToType === MEDIA_ENTITY_TYPES.USER &&
     mediaAsset.attachedToId?.toString() === normalizedUserId
+  );
+}
+
+/**
+ * Check whether a MediaAsset is the valid attached image of a Recipe.
+ *
+ * The asset must match the Recipe's image key, purpose,
+ * lifecycle status and attachment target.
+ *
+ * The original uploader is intentionally not restricted
+ * to the Recipe author because administrators may upload
+ * images for Recipes created by other Users.
+ */
+function isAttachedRecipeImageMediaAsset(mediaAsset, recipeId, imageKey) {
+  if (!mediaAsset || recipeId == null || typeof imageKey !== "string") {
+    return false;
+  }
+
+  const normalizedRecipeId = recipeId.toString();
+
+  return (
+    mediaAsset.fileKey === imageKey &&
+    mediaAsset.purpose === MEDIA_PURPOSES.RECIPE_IMAGE &&
+    mediaAsset.status === MEDIA_STATUSES.ATTACHED &&
+    mediaAsset.attachedToType === MEDIA_ENTITY_TYPES.RECIPE &&
+    mediaAsset.attachedToId?.toString() === normalizedRecipeId
   );
 }
 
@@ -536,6 +563,141 @@ export async function getAttachedUserAvatarMediaAssets(users, session) {
   }
 
   return avatarMediaByUserId;
+}
+
+/**
+ * ============================================================================
+ * Recipe Image Resolution
+ * ============================================================================
+ */
+
+/**
+ * Resolve the currently attached image MediaAsset for a Recipe.
+ *
+ * The asset must:
+ *
+ * - Match the Recipe's imageKey.
+ * - Have RECIPE_IMAGE purpose.
+ * - Be in ATTACHED status.
+ * - Be attached to the specified Recipe.
+ *
+ * The original uploader is intentionally not restricted
+ * to the Recipe author.
+ *
+ * Returns the matching MediaAsset or null when no valid image exists.
+ *
+ * Supports MongoDB transactions.
+ */
+export async function getAttachedRecipeImageMediaAsset(
+  recipeId,
+  imageKey,
+  session
+) {
+  assertValidObjectId(recipeId, "recipe ID");
+
+  // A Recipe without an image key does not require a database lookup.
+  if (imageKey == null) {
+    return null;
+  }
+
+  const normalizedFileKey = normalizeFileKey(imageKey);
+
+  const mediaAsset = await findMediaAssetByFileKey(normalizedFileKey, session);
+
+  if (
+    !isAttachedRecipeImageMediaAsset(mediaAsset, recipeId, normalizedFileKey)
+  ) {
+    return null;
+  }
+
+  return mediaAsset;
+}
+
+/**
+ * Resolve attached image MediaAssets for multiple Recipes.
+ *
+ * Only valid image references are queried.
+ *
+ * Returns a Map:
+ *
+ *   Map<Recipe ID string, MediaAsset>
+ *
+ * Recipes without an image key or without a matching attached
+ * MediaAsset are omitted from the result.
+ *
+ * Uses a single repository query instead of one query per Recipe.
+ *
+ * Supports MongoDB transactions.
+ */
+export async function getAttachedRecipeImageMediaAssets(recipes, session) {
+  if (!Array.isArray(recipes)) {
+    throw new TypeError("recipes must be an array.");
+  }
+
+  if (recipes.length === 0) {
+    return new Map();
+  }
+
+  const referencesByRecipeId = new Map();
+
+  for (const recipe of recipes) {
+    if (
+      !recipe ||
+      typeof recipe !== "object" ||
+      Array.isArray(recipe) ||
+      recipe._id == null
+    ) {
+      throw new TypeError("Every Recipe must have a valid ID.");
+    }
+
+    assertValidObjectId(recipe._id, "recipe ID");
+
+    // Recipes without an image key do not need a MediaAsset lookup.
+    if (recipe.imageKey == null) {
+      continue;
+    }
+
+    const recipeId = recipe._id.toString();
+    const imageKey = normalizeFileKey(recipe.imageKey);
+
+    referencesByRecipeId.set(recipeId, {
+      recipeId: recipe._id,
+      imageKey,
+    });
+  }
+
+  const recipeReferences = [...referencesByRecipeId.values()];
+
+  if (recipeReferences.length === 0) {
+    return new Map();
+  }
+
+  const mediaAssets = await findAttachedRecipeImageMediaAssets(
+    recipeReferences,
+    session
+  );
+
+  const imageMediaByRecipeId = new Map();
+
+  for (const mediaAsset of mediaAssets) {
+    const recipeId = mediaAsset.attachedToId?.toString();
+    const reference = referencesByRecipeId.get(recipeId);
+
+    if (
+      !reference ||
+      !isAttachedRecipeImageMediaAsset(
+        mediaAsset,
+        reference.recipeId,
+        reference.imageKey
+      )
+    ) {
+      continue;
+    }
+
+    imageMediaByRecipeId.set(recipeId, mediaAsset);
+  }
+
+  return imageMediaByRecipeId;
 }
 
 /**

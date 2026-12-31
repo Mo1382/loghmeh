@@ -55,6 +55,16 @@ import { assertEnum } from "@/lib/validation/enum";
 import { pickAllowedFields } from "@/lib/validation/fields";
 import { assertValidObjectId } from "@/lib/validation/object-id";
 
+import {
+  attachUploadedMediaAssetToEntity,
+  getAttachedRecipeImageMediaAsset,
+  getAttachedRecipeImageMediaAssets,
+  processPendingMediaAssetDeletion,
+  scheduleMediaAssetDeletion,
+} from "@/services/media.service";
+
+import { MEDIA_ENTITY_TYPES, MEDIA_PURPOSES } from "@/constants/media";
+
 /**
  * --------------------------------------------------------------------------
  * Constants
@@ -161,6 +171,20 @@ function assertUpdatedUser(document, message) {
 }
 
 /**
+ * Validate and normalize an ObjectId.
+ *
+ * MongoDB aggregation pipelines do not automatically cast
+ * string values to ObjectIds.
+ */
+function normalizeObjectId(id, fieldName) {
+  assertValidObjectId(id, fieldName);
+
+  return id instanceof mongoose.Types.ObjectId
+    ? id
+    : new mongoose.Types.ObjectId(id);
+}
+
+/**
  * --------------------------------------------------------------------------
  * Slug Helpers
  * --------------------------------------------------------------------------
@@ -204,6 +228,24 @@ export function normalizeSlug(slug) {
   return normalized;
 }
 
+function getValidSlugAttemptCount(baseSlug) {
+  assertValidSlugCandidate(baseSlug);
+
+  let validAttempts = 0;
+
+  for (let attempt = 0; attempt < MAX_SLUG_RETRIES; attempt++) {
+    const candidate = createSlugCandidate(baseSlug, attempt);
+
+    if (normalizeSlug(candidate) !== candidate) {
+      break;
+    }
+
+    validAttempts++;
+  }
+
+  return validAttempts;
+}
+
 /**
  * Create deterministic slug candidate.
  */
@@ -220,6 +262,20 @@ function createSlugCandidate(baseSlug, attempt) {
  */
 function isSlugDuplicateError(error) {
   return error?.code === 11000 && error?.keyPattern?.slug === 1;
+}
+
+function assertValidSlugCandidate(slug) {
+  if (normalizeSlug(slug) !== slug) {
+    throw new AppError(
+      ERROR_CODES.INVALID_REQUEST,
+      "شناسه متنی تولیدشده برای دستور پخت معتبر نیست.",
+      {
+        statusCode: 400,
+      }
+    );
+  }
+
+  return slug;
 }
 
 /**
@@ -400,6 +456,17 @@ function createNextCursor(recipes, sort) {
   });
 }
 
+function toRecipeResponse(recipe, imageMedia = null) {
+  const recipeData = recipe?.toObject ? recipe.toObject() : { ...recipe };
+
+  delete recipeData.imageKey;
+
+  return {
+    ...recipeData,
+    image: imageMedia?.ufsUrl ?? null,
+  };
+}
+
 /**
  * --------------------------------------------------------------------------
  * Create
@@ -433,11 +500,13 @@ export async function createRecipe(currentUser, recipeData) {
     );
   }
 
-  for (let attempt = 0; attempt < MAX_SLUG_RETRIES; attempt++) {
+  const maxAttempts = getValidSlugAttemptCount(baseSlug);
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const slug = createSlugCandidate(baseSlug, attempt);
 
     try {
-      return await withTransaction(async (session) => {
+      const result = await withTransaction(async (session) => {
         const user = await requireActiveAuthenticatedUser(currentUser, session);
 
         const category = await findActiveCategoryById(
@@ -460,6 +529,17 @@ export async function createRecipe(currentUser, recipeData) {
             ...sanitizedData,
             authorId: user._id,
             slug,
+          },
+          session
+        );
+
+        const imageMedia = await attachUploadedMediaAssetToEntity(
+          user,
+          {
+            fileKey: recipe.imageKey,
+            purpose: MEDIA_PURPOSES.RECIPE_IMAGE,
+            attachedToType: MEDIA_ENTITY_TYPES.RECIPE,
+            attachedToId: recipe._id,
           },
           session
         );
@@ -488,10 +568,15 @@ export async function createRecipe(currentUser, recipeData) {
           "به‌روزرسانی آمار دسته‌بندی ممکن نبود."
         );
 
-        return recipe;
+        return {
+          recipe,
+          imageMedia,
+        };
       });
+
+      return toRecipeResponse(result.recipe, result.imageMedia);
     } catch (error) {
-      if (isSlugDuplicateError(error) && attempt < MAX_SLUG_RETRIES - 1) {
+      if (isSlugDuplicateError(error) && attempt < maxAttempts - 1) {
         continue;
       }
 
@@ -525,11 +610,16 @@ export async function createRecipe(currentUser, recipeData) {
  */
 
 export async function getRecipeById(recipeId) {
-  assertValidObjectId(recipeId, "recipe ID");
+  const normalizedRecipeId = normalizeObjectId(recipeId, "recipe ID");
 
-  const { recipe } = await getAccessibleRecipe(recipeId);
+  const recipe = await getAccessibleRecipe(normalizedRecipeId);
 
-  return recipe;
+  const imageMedia = await getAttachedRecipeImageMediaAsset(
+    recipe._id,
+    recipe.imageKey
+  );
+
+  return toRecipeResponse(recipe, imageMedia);
 }
 
 export async function getRecipeBySlug(slug) {
@@ -551,7 +641,14 @@ export async function getRecipeBySlug(slug) {
     });
   }
 
-  return getAccessibleRecipeBySlug(normalizedSlug);
+  const recipe = await getAccessibleRecipeBySlug(normalizedSlug);
+
+  const imageMedia = await getAttachedRecipeImageMediaAsset(
+    recipe._id,
+    recipe.imageKey
+  );
+
+  return toRecipeResponse(recipe, imageMedia);
 }
 
 /**
@@ -569,15 +666,11 @@ export async function getRecipes({
   const safeFilter = {};
 
   if (filter?.categoryId !== undefined) {
-    assertValidObjectId(filter.categoryId, "category ID");
-
-    safeFilter.categoryId = filter.categoryId;
+    safeFilter.categoryId = normalizeObjectId(filter.categoryId, "category ID");
   }
 
   if (filter?.authorId !== undefined) {
-    assertValidObjectId(filter.authorId, "author ID");
-
-    safeFilter.authorId = filter.authorId;
+    safeFilter.authorId = normalizeObjectId(filter.authorId, "author ID");
   }
 
   const normalizedSort = assertEnum(sort, Object.values(RECIPE_SORTS), {
@@ -594,7 +687,7 @@ export async function getRecipes({
 
   let decodedCursor = null;
 
-  if (cursor) {
+  if (cursor !== null && cursor !== undefined && cursor !== "") {
     decodedCursor = validateRecipeCursor(decodeCursor(cursor), normalizedSort);
   }
 
@@ -609,10 +702,21 @@ export async function getRecipes({
 
   const items = hasMore ? recipes.slice(0, normalizedLimit) : recipes;
 
+  const imageMediaByRecipeId = items.length
+    ? await getAttachedRecipeImageMediaAssets(items)
+    : new Map();
+
+  const responseItems = items.map((recipe) =>
+    toRecipeResponse(
+      recipe,
+      imageMediaByRecipeId.get(recipe._id.toString()) ?? null
+    )
+  );
+
   const nextCursor = hasMore ? createNextCursor(items, normalizedSort) : null;
 
   return {
-    items,
+    items: responseItems,
     nextCursor,
     hasMore,
   };
@@ -640,7 +744,7 @@ export async function getHomeCategoryRecipes(categoryId) {
     filter: {
       categoryId,
     },
-    sort: RECIPE_SORTS.NEWEST,
+    sort: RECIPE_SORTS.MOST_VIEWED,
     limit: HOME_LIST_LIMIT,
   });
 
@@ -653,21 +757,12 @@ export async function getHomeCategoryRecipes(categoryId) {
  * --------------------------------------------------------------------------
  */
 
-export async function updateRecipe(currentUser, recipeId, updates) {
-  assertValidObjectId(recipeId, "recipe ID");
-
-  const sanitizedUpdates = pickAllowedFields(updates, MUTABLE_RECIPE_FIELDS);
-
-  if (Object.keys(sanitizedUpdates).length === 0) {
-    throw new AppError(
-      ERROR_CODES.INVALID_REQUEST,
-      "حداقل یک فیلد معتبر برای ویرایش باید ارسال شود.",
-      {
-        statusCode: 400,
-      }
-    );
-  }
-
+async function updateRecipeInTransaction(
+  currentUser,
+  recipeId,
+  sanitizedUpdates,
+  slug
+) {
   return withTransaction(async (session) => {
     const user = await requireActiveAuthenticatedUser(currentUser, session);
 
@@ -681,15 +776,19 @@ export async function updateRecipe(currentUser, recipeId, updates) {
 
     assertRecipeOwnerOrAdmin(user, recipe);
 
+    const hasCategoryUpdate = sanitizedUpdates.categoryId !== undefined;
+
+    if (hasCategoryUpdate) {
+      assertValidObjectId(sanitizedUpdates.categoryId, "category ID");
+    }
+
     const categoryChanged =
-      sanitizedUpdates.categoryId !== undefined &&
+      hasCategoryUpdate &&
       sanitizedUpdates.categoryId.toString() !== recipe.categoryId.toString();
 
     let newCategory = null;
 
     if (categoryChanged) {
-      assertValidObjectId(sanitizedUpdates.categoryId, "category ID");
-
       newCategory = await findActiveCategoryById(
         sanitizedUpdates.categoryId,
         session
@@ -706,111 +805,51 @@ export async function updateRecipe(currentUser, recipeId, updates) {
       }
     }
 
-    /**
-     * Generate new slug only when title changes.
-     *
-     * Category projection updates are intentionally performed
-     * only after the Recipe mutation succeeds.
-     */
-    if (sanitizedUpdates.title && sanitizedUpdates.title !== recipe.title) {
-      const newBaseSlug = slugifyTitle(sanitizedUpdates.title);
+    const titleChanged =
+      sanitizedUpdates.title !== undefined &&
+      sanitizedUpdates.title !== recipe.title;
 
-      if (!newBaseSlug) {
-        throw new AppError(
-          ERROR_CODES.INVALID_REQUEST,
-          "عنوان دستور پخت معتبر نیست.",
-          {
-            statusCode: 400,
-          }
-        );
-      }
-
-      for (let attempt = 0; attempt < MAX_SLUG_RETRIES; attempt++) {
-        const slug = createSlugCandidate(newBaseSlug, attempt);
-
-        try {
-          const updatedRecipe = await updateRecipeById(
-            recipeId,
-            {
-              ...sanitizedUpdates,
-              slug,
-            },
-            session
-          );
-
-          if (!updatedRecipe) {
-            throw new AppError(
-              ERROR_CODES.RECIPE_NOT_FOUND,
-              "دستور پخت پیدا نشد.",
-              {
-                statusCode: 404,
-              }
-            );
-          }
-
-          /**
-           * Recipe mutation has succeeded inside this transaction.
-           * Now update Category projections atomically.
-           */
-          if (categoryChanged) {
-            const oldCategory = await incrementRecipeCount(
-              recipe.categoryId,
-              -1,
-              session
-            );
-
-            assertUpdatedCategory(
-              oldCategory,
-              "به‌روزرسانی آمار دسته‌بندی قبلی ممکن نبود."
-            );
-
-            const updatedCategory = await incrementRecipeCount(
-              newCategory._id,
-              1,
-              session
-            );
-
-            assertUpdatedCategory(
-              updatedCategory,
-              "به‌روزرسانی آمار دسته‌بندی جدید ممکن نبود."
-            );
-          }
-
-          return updatedRecipe;
-        } catch (error) {
-          if (isSlugDuplicateError(error) && attempt < MAX_SLUG_RETRIES - 1) {
-            continue;
-          }
-
-          if (isSlugDuplicateError(error)) {
-            throw new AppError(
-              ERROR_CODES.RECIPE_SLUG_CONFLICT,
-              "امکان ایجاد شناسه متنی یکتا وجود نداشت.",
-              {
-                statusCode: 409,
-              }
-            );
-          }
-
-          throw error;
+    const recipeUpdates = titleChanged
+      ? {
+          ...sanitizedUpdates,
+          slug,
         }
+      : sanitizedUpdates;
+
+    let imageMedia = await getAttachedRecipeImageMediaAsset(
+      recipe._id,
+      recipe.imageKey,
+      session
+    );
+
+    let pendingDeletionMediaAssetId = null;
+
+    const imageKeyChanged =
+      sanitizedUpdates.imageKey !== undefined &&
+      sanitizedUpdates.imageKey !== recipe.imageKey;
+
+    if (imageKeyChanged) {
+      if (imageMedia) {
+        await scheduleMediaAssetDeletion(imageMedia._id, session);
+
+        pendingDeletionMediaAssetId = imageMedia._id;
       }
 
-      throw new AppError(
-        ERROR_CODES.RECIPE_SLUG_CONFLICT,
-        "امکان ایجاد شناسه متنی یکتا وجود نداشت.",
+      imageMedia = await attachUploadedMediaAssetToEntity(
+        user,
         {
-          statusCode: 409,
-        }
+          fileKey: sanitizedUpdates.imageKey,
+          purpose: MEDIA_PURPOSES.RECIPE_IMAGE,
+          attachedToType: MEDIA_ENTITY_TYPES.RECIPE,
+          attachedToId: recipe._id,
+        },
+        session
       );
     }
 
-    /**
-     * No title change, therefore no slug retry is required.
-     */
     const updatedRecipe = await updateRecipeById(
       recipeId,
-      sanitizedUpdates,
+      recipeUpdates,
       session
     );
 
@@ -820,13 +859,6 @@ export async function updateRecipe(currentUser, recipeId, updates) {
       "دستور پخت پیدا نشد."
     );
 
-    /**
-     * Important:
-     *
-     * 1. Recipe must be updated first.
-     * 2. Only then Category counters are adjusted.
-     * 3. Everything remains inside the same transaction.
-     */
     if (categoryChanged) {
       const oldCategory = await incrementRecipeCount(
         recipe.categoryId,
@@ -851,8 +883,131 @@ export async function updateRecipe(currentUser, recipeId, updates) {
       );
     }
 
-    return updatedRecipe;
+    return {
+      recipe: updatedRecipe,
+      imageMedia,
+      pendingDeletionMediaAssetId,
+    };
   });
+}
+
+export async function updateRecipe(currentUser, recipeId, updates) {
+  assertValidObjectId(recipeId, "recipe ID");
+
+  const sanitizedUpdates = pickAllowedFields(updates, MUTABLE_RECIPE_FIELDS);
+
+  if (sanitizedUpdates.imageKey === undefined) {
+    delete sanitizedUpdates.imageKey;
+  } else {
+    if (
+      typeof sanitizedUpdates.imageKey !== "string" ||
+      !sanitizedUpdates.imageKey.trim()
+    ) {
+      throw new AppError(
+        ERROR_CODES.INVALID_REQUEST,
+        "شناسه تصویر دستور پخت نامعتبر است.",
+        {
+          statusCode: 400,
+        }
+      );
+    }
+
+    sanitizedUpdates.imageKey = sanitizedUpdates.imageKey.trim();
+  }
+
+  if (Object.keys(sanitizedUpdates).length === 0) {
+    throw new AppError(
+      ERROR_CODES.INVALID_REQUEST,
+      "حداقل یک فیلد معتبر برای ویرایش باید ارسال شود.",
+      {
+        statusCode: 400,
+      }
+    );
+  }
+
+  const hasTitleUpdate = Object.hasOwn(sanitizedUpdates, "title");
+
+  if (hasTitleUpdate && typeof sanitizedUpdates.title !== "string") {
+    throw new AppError(
+      ERROR_CODES.INVALID_REQUEST,
+      "عنوان دستور پخت معتبر نیست.",
+      {
+        statusCode: 400,
+      }
+    );
+  }
+
+  const baseSlug = hasTitleUpdate ? slugifyTitle(sanitizedUpdates.title) : null;
+
+  if (hasTitleUpdate && !baseSlug) {
+    throw new AppError(
+      ERROR_CODES.INVALID_REQUEST,
+      "عنوان دستور پخت معتبر نیست.",
+      {
+        statusCode: 400,
+      }
+    );
+  }
+
+  const maxAttempts = hasTitleUpdate ? getValidSlugAttemptCount(baseSlug) : 1;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const slug = hasTitleUpdate
+      ? createSlugCandidate(baseSlug, attempt)
+      : undefined;
+
+    try {
+      const result = await updateRecipeInTransaction(
+        currentUser,
+        recipeId,
+        sanitizedUpdates,
+        slug
+      );
+
+      if (result.pendingDeletionMediaAssetId) {
+        try {
+          await processPendingMediaAssetDeletion(
+            result.pendingDeletionMediaAssetId
+          );
+        } catch (error) {
+          console.error(
+            "[RecipeService] Failed to delete replaced recipe image.",
+            {
+              recipeId: recipeId.toString(),
+              mediaAssetId: result.pendingDeletionMediaAssetId.toString(),
+              error,
+            }
+          );
+        }
+      }
+
+      return toRecipeResponse(result.recipe, result.imageMedia);
+    } catch (error) {
+      if (isSlugDuplicateError(error) && attempt < maxAttempts - 1) {
+        continue;
+      }
+
+      if (isSlugDuplicateError(error)) {
+        throw new AppError(
+          ERROR_CODES.RECIPE_SLUG_CONFLICT,
+          "امکان ایجاد شناسه متنی یکتا وجود نداشت.",
+          {
+            statusCode: 409,
+          }
+        );
+      }
+
+      throw error;
+    }
+  }
+
+  throw new AppError(
+    ERROR_CODES.RECIPE_SLUG_CONFLICT,
+    "امکان ایجاد شناسه متنی یکتا وجود نداشت.",
+    {
+      statusCode: 409,
+    }
+  );
 }
 
 /**
@@ -1015,10 +1170,10 @@ export async function restoreDeletedRecipe(currentUser, recipeId) {
  */
 
 export async function incrementRecipeView(recipeId) {
-  assertValidObjectId(recipeId, "recipe ID");
+  const normalizedRecipeId = normalizeObjectId(recipeId, "recipe ID");
 
   return withTransaction(async (session) => {
-    const { recipe } = await getAccessibleRecipe(recipeId, session);
+    const recipe = await getAccessibleRecipe(normalizedRecipeId, session);
 
     const updatedRecipe = await incrementViewCount(recipe._id, 1, session);
 
@@ -1051,7 +1206,7 @@ export async function incrementRecipeCommentCount(
 ) {
   assertValidObjectId(recipeId, "recipe ID");
 
-  if (!Number.isInteger(amount) || amount === 0) {
+  if (!Number.isSafeInteger(amount) || amount === 0) {
     throw new AppError(
       ERROR_CODES.INVALID_REQUEST,
       "تغییر تعداد نظرهای دستور پخت نامعتبر است.",

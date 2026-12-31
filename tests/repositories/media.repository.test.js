@@ -1,6 +1,14 @@
 import mongoose from "mongoose";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import MediaAsset from "@/models/MediaAsset";
 
@@ -14,6 +22,7 @@ import {
   attachUploadedMediaAsset,
   createMediaAsset,
   findAttachedMediaAsset,
+  findAttachedRecipeImageMediaAssets,
   findAttachedUserAvatarMediaAssets,
   findExpiredUploadedMediaAssets,
   findMediaAssetByFileKey,
@@ -563,10 +572,11 @@ describe("findAttachedUserAvatarMediaAssets()", () => {
   it("returns no asset when the purpose is not USER_AVATAR", async () => {
     const userId = new mongoose.Types.ObjectId();
 
-    const mediaAsset = await createAttachedMediaAsset({
+    const mediaAsset = await insertRawMediaAsset({
       ownerId: userId,
       purpose: MEDIA_PURPOSES.RECIPE_IMAGE,
-      attachedToType: MEDIA_ENTITY_TYPES.RECIPE,
+      status: MEDIA_STATUSES.ATTACHED,
+      attachedToType: MEDIA_ENTITY_TYPES.USER,
       attachedToId: userId,
     });
 
@@ -678,6 +688,280 @@ describe("findAttachedUserAvatarMediaAssets()", () => {
 
     expect(result).toHaveLength(0);
   });
+});
+
+/**
+ * ============================================================================
+ * findAttachedRecipeImageMediaAssets()
+ * ============================================================================
+ */
+
+describe("findAttachedRecipeImageMediaAssets()", () => {
+  it("finds attached Recipe image assets for multiple Recipes in a single query", async () => {
+    const firstRecipeId = new mongoose.Types.ObjectId();
+    const secondRecipeId = new mongoose.Types.ObjectId();
+    const unrelatedRecipeId = new mongoose.Types.ObjectId();
+
+    const firstImage = await createAttachedMediaAsset({
+      purpose: MEDIA_PURPOSES.RECIPE_IMAGE,
+      attachedToType: MEDIA_ENTITY_TYPES.RECIPE,
+      attachedToId: firstRecipeId,
+    });
+
+    const secondImage = await createAttachedMediaAsset({
+      purpose: MEDIA_PURPOSES.RECIPE_IMAGE,
+      attachedToType: MEDIA_ENTITY_TYPES.RECIPE,
+      attachedToId: secondRecipeId,
+    });
+
+    // This image must not be returned because it was not requested.
+    await createAttachedMediaAsset({
+      purpose: MEDIA_PURPOSES.RECIPE_IMAGE,
+      attachedToType: MEDIA_ENTITY_TYPES.RECIPE,
+      attachedToId: unrelatedRecipeId,
+    });
+
+    const findSpy = vi.spyOn(MediaAsset, "find");
+
+    let result;
+
+    try {
+      result = await findAttachedRecipeImageMediaAssets([
+        {
+          recipeId: firstRecipeId,
+          imageKey: firstImage.fileKey,
+        },
+        {
+          recipeId: secondRecipeId,
+          imageKey: secondImage.fileKey,
+        },
+      ]);
+
+      // All requested references must be resolved by one database query.
+      expect(findSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      findSpy.mockRestore();
+    }
+
+    expect(result).toHaveLength(2);
+
+    expect(result.map((asset) => asset._id.toString())).toEqual(
+      expect.arrayContaining([
+        firstImage._id.toString(),
+        secondImage._id.toString(),
+      ])
+    );
+  });
+
+  it("returns an empty array when no Recipe image references are provided", async () => {
+    const findSpy = vi.spyOn(MediaAsset, "find");
+
+    try {
+      const result = await findAttachedRecipeImageMediaAssets([]);
+
+      expect(result).toEqual([]);
+      expect(findSpy).not.toHaveBeenCalled();
+    } finally {
+      findSpy.mockRestore();
+    }
+  });
+
+  it("returns no asset when the file key does not match", async () => {
+    const recipeId = new mongoose.Types.ObjectId();
+
+    await createAttachedMediaAsset({
+      purpose: MEDIA_PURPOSES.RECIPE_IMAGE,
+      attachedToType: MEDIA_ENTITY_TYPES.RECIPE,
+      attachedToId: recipeId,
+    });
+
+    const result = await findAttachedRecipeImageMediaAssets([
+      {
+        recipeId,
+        imageKey: "another-file-key",
+      },
+    ]);
+
+    expect(result).toHaveLength(0);
+  });
+
+  it("returns no asset when the attachment target does not match", async () => {
+    const requestedRecipeId = new mongoose.Types.ObjectId();
+    const actualRecipeId = new mongoose.Types.ObjectId();
+
+    const mediaAsset = await createAttachedMediaAsset({
+      purpose: MEDIA_PURPOSES.RECIPE_IMAGE,
+      attachedToType: MEDIA_ENTITY_TYPES.RECIPE,
+      attachedToId: actualRecipeId,
+    });
+
+    const result = await findAttachedRecipeImageMediaAssets([
+      {
+        recipeId: requestedRecipeId,
+        imageKey: mediaAsset.fileKey,
+      },
+    ]);
+
+    expect(result).toHaveLength(0);
+  });
+
+  it("returns no asset when the purpose is not RECIPE_IMAGE", async () => {
+    const recipeId = new mongoose.Types.ObjectId();
+
+    const mediaAsset = await insertRawMediaAsset({
+      purpose: MEDIA_PURPOSES.CATEGORY_ICON,
+      status: MEDIA_STATUSES.ATTACHED,
+      attachedToType: MEDIA_ENTITY_TYPES.RECIPE,
+      attachedToId: recipeId,
+    });
+
+    const result = await findAttachedRecipeImageMediaAssets([
+      {
+        recipeId,
+        imageKey: mediaAsset.fileKey,
+      },
+    ]);
+
+    expect(result).toHaveLength(0);
+  });
+
+  it("returns no asset when the status is not ATTACHED", async () => {
+    const recipeId = new mongoose.Types.ObjectId();
+
+    const mediaAsset = await createStoredMediaAsset({
+      status: MEDIA_STATUSES.DELETE_PENDING,
+      purpose: MEDIA_PURPOSES.RECIPE_IMAGE,
+      attachedToType: MEDIA_ENTITY_TYPES.RECIPE,
+      attachedToId: recipeId,
+    });
+
+    const result = await findAttachedRecipeImageMediaAssets([
+      {
+        recipeId,
+        imageKey: mediaAsset.fileKey,
+      },
+    ]);
+
+    expect(result).toHaveLength(0);
+  });
+
+  it("returns no asset when the attachment entity type does not match", async () => {
+    const recipeId = new mongoose.Types.ObjectId();
+
+    // Deliberately insert an inconsistent record to test the repository filter.
+    const mediaAsset = await insertRawMediaAsset({
+      purpose: MEDIA_PURPOSES.RECIPE_IMAGE,
+      status: MEDIA_STATUSES.ATTACHED,
+      attachedToType: MEDIA_ENTITY_TYPES.CATEGORY,
+      attachedToId: recipeId,
+    });
+
+    const result = await findAttachedRecipeImageMediaAssets([
+      {
+        recipeId,
+        imageKey: mediaAsset.fileKey,
+      },
+    ]);
+
+    expect(result).toHaveLength(0);
+  });
+
+  it("does not restrict the original uploader to the Recipe author", async () => {
+    const recipeId = new mongoose.Types.ObjectId();
+    const recipeAuthorId = new mongoose.Types.ObjectId();
+    const uploaderId = new mongoose.Types.ObjectId();
+
+    const mediaAsset = await createAttachedMediaAsset({
+      ownerId: uploaderId,
+      purpose: MEDIA_PURPOSES.RECIPE_IMAGE,
+      attachedToType: MEDIA_ENTITY_TYPES.RECIPE,
+      attachedToId: recipeId,
+    });
+
+    expect(uploaderId.toString()).not.toBe(recipeAuthorId.toString());
+
+    const result = await findAttachedRecipeImageMediaAssets([
+      {
+        recipeId,
+        imageKey: mediaAsset.fileKey,
+      },
+    ]);
+
+    expect(result).toHaveLength(1);
+    expect(result[0]._id.toString()).toBe(mediaAsset._id.toString());
+    expect(result[0].ownerId.toString()).toBe(uploaderId.toString());
+  });
+
+  it("does not combine Recipe IDs and image keys across different references", async () => {
+    const firstRecipeId = new mongoose.Types.ObjectId();
+    const secondRecipeId = new mongoose.Types.ObjectId();
+
+    const secondImage = await createAttachedMediaAsset({
+      purpose: MEDIA_PURPOSES.RECIPE_IMAGE,
+      attachedToType: MEDIA_ENTITY_TYPES.RECIPE,
+      attachedToId: secondRecipeId,
+    });
+
+    const result = await findAttachedRecipeImageMediaAssets([
+      {
+        recipeId: firstRecipeId,
+        imageKey: secondImage.fileKey,
+      },
+      {
+        recipeId: secondRecipeId,
+        imageKey: "non-existing-file-key",
+      },
+    ]);
+
+    expect(result).toHaveLength(0);
+  });
+
+  it("throws when Recipe references are not an array", () => {
+    expect(() => findAttachedRecipeImageMediaAssets(null)).toThrow(TypeError);
+    expect(() => findAttachedRecipeImageMediaAssets({})).toThrow(TypeError);
+  });
+
+  it("throws when a Recipe image reference is null", () => {
+    expect(() => findAttachedRecipeImageMediaAssets([null])).toThrow(TypeError);
+  });
+
+  it.each([
+    {
+      recipeId: null,
+      imageKey: "recipe-image-file",
+    },
+    {
+      recipeId: undefined,
+      imageKey: "recipe-image-file",
+    },
+    {
+      recipeId: new mongoose.Types.ObjectId(),
+      imageKey: null,
+    },
+    {
+      recipeId: new mongoose.Types.ObjectId(),
+      imageKey: undefined,
+    },
+    {
+      recipeId: new mongoose.Types.ObjectId(),
+      imageKey: "",
+    },
+    {
+      recipeId: new mongoose.Types.ObjectId(),
+      imageKey: "   ",
+    },
+    {
+      recipeId: new mongoose.Types.ObjectId(),
+      imageKey: 123,
+    },
+  ])(
+    "throws when a Recipe image reference is invalid: $imageKey",
+    (reference) => {
+      expect(() => findAttachedRecipeImageMediaAssets([reference])).toThrow(
+        TypeError
+      );
+    }
+  );
 });
 
 /**
@@ -1549,6 +1833,70 @@ describe("Media Repository - MongoDB transactions", () => {
       {
         userId,
         avatarKey,
+      },
+    ]);
+
+    expect(storedAssets).toHaveLength(1);
+    expect(storedAssets[0].status).toBe(MEDIA_STATUSES.ATTACHED);
+  });
+
+  it("uses the provided session when finding attached Recipe image MediaAssets", async () => {
+    const session = await mongoose.startSession();
+
+    const recipeId = new mongoose.Types.ObjectId();
+    const ownerId = new mongoose.Types.ObjectId();
+
+    const mediaAssetData = buildValidMediaAssetData({
+      ownerId,
+      purpose: MEDIA_PURPOSES.RECIPE_IMAGE,
+    });
+
+    let imageKey;
+
+    try {
+      await session.withTransaction(async () => {
+        const mediaAsset = await createMediaAsset(mediaAssetData, session);
+
+        imageKey = mediaAsset.fileKey;
+
+        const attachedMediaAsset = await attachUploadedMediaAsset(
+          {
+            fileKey: imageKey,
+            ownerId,
+            purpose: MEDIA_PURPOSES.RECIPE_IMAGE,
+            attachedToType: MEDIA_ENTITY_TYPES.RECIPE,
+            attachedToId: recipeId,
+          },
+          session
+        );
+
+        expect(attachedMediaAsset).not.toBeNull();
+        expect(attachedMediaAsset.status).toBe(MEDIA_STATUSES.ATTACHED);
+
+        const result = await findAttachedRecipeImageMediaAssets(
+          [
+            {
+              recipeId,
+              imageKey,
+            },
+          ],
+          session
+        );
+
+        expect(result).toHaveLength(1);
+        expect(result[0]._id.toString()).toBe(
+          attachedMediaAsset._id.toString()
+        );
+      });
+    } finally {
+      await session.endSession();
+    }
+
+    // The image must remain available after the transaction commits.
+    const storedAssets = await findAttachedRecipeImageMediaAssets([
+      {
+        recipeId,
+        imageKey,
       },
     ]);
 

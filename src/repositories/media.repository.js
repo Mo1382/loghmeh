@@ -234,6 +234,55 @@ export function findAttachedUserAvatarMediaAssets(avatarReferences, session) {
 }
 
 /**
+ * Find attached Recipe image MediaAssets in a single database query.
+ *
+ * Each reference contains:
+ *
+ * {
+ *   recipeId: ObjectId,
+ *   imageKey: String
+ * }
+ *
+ * An asset is returned only when its file key, purpose,
+ * status and attachment target match the corresponding Recipe.
+ *
+ * The original uploader is intentionally not restricted to
+ * the Recipe author because administrators may upload images
+ * for Recipes created by other Users.
+ *
+ * Supports MongoDB transactions.
+ */
+export function findAttachedRecipeImageMediaAssets(recipeReferences, session) {
+  if (!Array.isArray(recipeReferences)) {
+    throw new TypeError("recipeReferences must be an array.");
+  }
+
+  if (recipeReferences.length === 0) {
+    return Promise.resolve([]);
+  }
+
+  const filters = recipeReferences.map(({ recipeId, imageKey }) => {
+    if (recipeId == null || typeof imageKey !== "string" || !imageKey.trim()) {
+      throw new TypeError("Invalid Recipe image reference.");
+    }
+
+    return {
+      fileKey: imageKey,
+      purpose: MEDIA_PURPOSES.RECIPE_IMAGE,
+      status: MEDIA_STATUSES.ATTACHED,
+      attachedToType: MEDIA_ENTITY_TYPES.RECIPE,
+      attachedToId: recipeId,
+    };
+  });
+
+  const query = MediaAsset.find({
+    $or: filters,
+  });
+
+  return applySession(query, session);
+}
+
+/**
  * ==========================================================================
  * Create
  * ==========================================================================

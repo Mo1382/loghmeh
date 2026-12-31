@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi, afterEach } from "vitest";
 
 import {
   MEDIA_ENTITY_TYPES,
@@ -36,6 +36,7 @@ const mocks = vi.hoisted(() => ({
   createMediaAsset: vi.fn(),
   findMediaAssetByFileKey: vi.fn(),
   findAttachedUserAvatarMediaAssets: vi.fn(),
+  findAttachedRecipeImageMediaAssets: vi.fn(),
   findMediaAssetById: vi.fn(),
   findExpiredUploadedMediaAssets: vi.fn(),
   findMediaAssetsPendingDeletion: vi.fn(),
@@ -54,6 +55,7 @@ vi.mock("@/repositories/media.repository", () => ({
   attachUploadedMediaAsset: mocks.attachUploadedMediaAsset,
   createMediaAsset: mocks.createMediaAsset,
   findAttachedUserAvatarMediaAssets: mocks.findAttachedUserAvatarMediaAssets,
+  findAttachedRecipeImageMediaAssets: mocks.findAttachedRecipeImageMediaAssets,
   findMediaAssetByFileKey: mocks.findMediaAssetByFileKey,
   findMediaAssetById: mocks.findMediaAssetById,
   findExpiredUploadedMediaAssets: mocks.findExpiredUploadedMediaAssets,
@@ -81,6 +83,8 @@ vi.mock("@/lib/uploadthing/utapi", () => ({
 import {
   attachUploadedMediaAssetToEntity,
   cleanupExpiredUploadedMediaAssets,
+  getAttachedRecipeImageMediaAsset,
+  getAttachedRecipeImageMediaAssets,
   getAttachedUserAvatarMediaAsset,
   getAttachedUserAvatarMediaAssets,
   processPendingMediaAssetDeletion,
@@ -192,6 +196,27 @@ function makeAttachedUserAvatarMediaAsset(userId, avatarKey, overrides = {}) {
 }
 
 /**
+ * Build a valid attached Recipe image MediaAsset fixture.
+ *
+ * The uploader is intentionally independent from the Recipe author.
+ */
+function makeAttachedRecipeImageMediaAsset(recipeId, imageKey, overrides = {}) {
+  return {
+    _id: objectId(),
+    fileKey: imageKey,
+    ufsUrl: `https://test-app.ufs.sh/f/${imageKey}`,
+    ownerId: objectId(),
+    purpose: MEDIA_PURPOSES.RECIPE_IMAGE,
+    mimeType: "image/webp",
+    size: 250000,
+    status: MEDIA_STATUSES.ATTACHED,
+    attachedToType: MEDIA_ENTITY_TYPES.RECIPE,
+    attachedToId: recipeId,
+    ...overrides,
+  };
+}
+
+/**
  * Build a MediaAsset waiting for physical deletion.
  */
 function makePendingMediaAsset(overrides = {}) {
@@ -256,6 +281,7 @@ beforeEach(() => {
   mocks.findMediaAssetByFileKey.mockResolvedValue(null);
 
   mocks.findAttachedUserAvatarMediaAssets.mockResolvedValue([]);
+  mocks.findAttachedRecipeImageMediaAssets.mockResolvedValue([]);
 
   mocks.createMediaAsset.mockImplementation(async (data) => ({
     _id: objectId(),
@@ -292,6 +318,10 @@ beforeEach(() => {
     success: true,
     deletedCount: 1,
   });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 /**
@@ -1283,6 +1313,439 @@ describe("getAttachedUserAvatarMediaAssets()", () => {
     mocks.findAttachedUserAvatarMediaAssets.mockRejectedValue(repositoryError);
 
     await expect(getAttachedUserAvatarMediaAssets([user])).rejects.toBe(
+      repositoryError
+    );
+  });
+});
+
+/**
+ * ============================================================================
+ * getAttachedRecipeImageMediaAsset()
+ * ============================================================================
+ */
+
+describe("getAttachedRecipeImageMediaAsset()", () => {
+  it("returns the valid attached Recipe image and forwards the session", async () => {
+    const recipe = {
+      _id: objectId(),
+      authorId: objectId(),
+      imageKey: "recipe-image-file-123",
+    };
+
+    const uploaderId = objectId();
+    const session = { id: "mongo-session" };
+
+    const mediaAsset = makeAttachedRecipeImageMediaAsset(
+      recipe._id,
+      recipe.imageKey,
+      {
+        ownerId: uploaderId,
+      }
+    );
+
+    expect(uploaderId.toString()).not.toBe(recipe.authorId.toString());
+
+    mocks.findMediaAssetByFileKey.mockResolvedValue(mediaAsset);
+
+    const result = await getAttachedRecipeImageMediaAsset(
+      recipe._id,
+      `  ${recipe.imageKey}  `,
+      session
+    );
+
+    expect(mocks.findMediaAssetByFileKey).toHaveBeenCalledWith(
+      recipe.imageKey,
+      session
+    );
+
+    expect(mocks.findMediaAssetByFileKey).toHaveBeenCalledTimes(1);
+
+    expect(mocks.findAttachedRecipeImageMediaAssets).not.toHaveBeenCalled();
+
+    expect(result).toBe(mediaAsset);
+  });
+
+  it.each([null, undefined])(
+    "returns null without querying when imageKey is %s",
+    async (imageKey) => {
+      const result = await getAttachedRecipeImageMediaAsset(
+        objectId(),
+        imageKey
+      );
+
+      expect(result).toBeNull();
+
+      expect(mocks.findMediaAssetByFileKey).not.toHaveBeenCalled();
+    }
+  );
+
+  it("returns null when the MediaAsset does not exist", async () => {
+    mocks.findMediaAssetByFileKey.mockResolvedValue(null);
+
+    const result = await getAttachedRecipeImageMediaAsset(
+      objectId(),
+      "recipe-image-file-123"
+    );
+
+    expect(result).toBeNull();
+
+    expect(mocks.findMediaAssetByFileKey).toHaveBeenCalledWith(
+      "recipe-image-file-123",
+      undefined
+    );
+  });
+
+  it.each([
+    {
+      field: "file key",
+      overrides: {
+        fileKey: "another-file-key",
+      },
+    },
+    {
+      field: "purpose",
+      overrides: {
+        purpose: MEDIA_PURPOSES.CATEGORY_ICON,
+      },
+    },
+    {
+      field: "status",
+      overrides: {
+        status: MEDIA_STATUSES.DELETE_PENDING,
+      },
+    },
+    {
+      field: "attachment entity type",
+      overrides: {
+        attachedToType: MEDIA_ENTITY_TYPES.CATEGORY,
+      },
+    },
+    {
+      field: "attachment target",
+      overrides: {
+        attachedToId: objectId(),
+      },
+    },
+  ])(
+    "returns null when the MediaAsset $field does not match",
+    async ({ overrides }) => {
+      const recipeId = objectId();
+      const imageKey = "recipe-image-file-123";
+
+      const mediaAsset = makeAttachedRecipeImageMediaAsset(
+        recipeId,
+        imageKey,
+        overrides
+      );
+
+      mocks.findMediaAssetByFileKey.mockResolvedValue(mediaAsset);
+
+      const result = await getAttachedRecipeImageMediaAsset(recipeId, imageKey);
+
+      expect(result).toBeNull();
+    }
+  );
+
+  it("rejects an invalid Recipe ID", async () => {
+    await expectAppError(
+      getAttachedRecipeImageMediaAsset(
+        "invalid-object-id",
+        "recipe-image-file-123"
+      ),
+      ERROR_CODES.INVALID_REQUEST,
+      400
+    );
+
+    expect(mocks.findMediaAssetByFileKey).not.toHaveBeenCalled();
+  });
+
+  it.each([123, "", "   ", "x".repeat(MEDIA_LIMITS.MAX_FILE_KEY_LENGTH + 1)])(
+    "rejects an invalid image key (%s)",
+    async (imageKey) => {
+      await expectAppError(
+        getAttachedRecipeImageMediaAsset(objectId(), imageKey),
+        ERROR_CODES.INVALID_REQUEST,
+        400
+      );
+
+      expect(mocks.findMediaAssetByFileKey).not.toHaveBeenCalled();
+    }
+  );
+});
+
+/**
+ * ============================================================================
+ * getAttachedRecipeImageMediaAssets()
+ * ============================================================================
+ */
+
+describe("getAttachedRecipeImageMediaAssets()", () => {
+  it("returns attached images mapped to their corresponding Recipe IDs", async () => {
+    const firstRecipe = {
+      _id: objectId(),
+      imageKey: "  first-recipe-image  ",
+    };
+
+    const secondRecipe = {
+      _id: objectId(),
+      imageKey: "second-recipe-image",
+    };
+
+    const firstImage = makeAttachedRecipeImageMediaAsset(
+      firstRecipe._id,
+      "first-recipe-image"
+    );
+
+    const secondImage = makeAttachedRecipeImageMediaAsset(
+      secondRecipe._id,
+      "second-recipe-image"
+    );
+
+    const session = { id: "mongo-session" };
+
+    mocks.findAttachedRecipeImageMediaAssets.mockResolvedValue([
+      firstImage,
+      secondImage,
+    ]);
+
+    const result = await getAttachedRecipeImageMediaAssets(
+      [firstRecipe, secondRecipe],
+      session
+    );
+
+    expect(mocks.findAttachedRecipeImageMediaAssets).toHaveBeenCalledWith(
+      [
+        {
+          recipeId: firstRecipe._id,
+          imageKey: "first-recipe-image",
+        },
+        {
+          recipeId: secondRecipe._id,
+          imageKey: "second-recipe-image",
+        },
+      ],
+      session
+    );
+
+    expect(mocks.findAttachedRecipeImageMediaAssets).toHaveBeenCalledTimes(1);
+
+    expect(mocks.findMediaAssetByFileKey).not.toHaveBeenCalled();
+
+    expect(result).toBeInstanceOf(Map);
+    expect(result.size).toBe(2);
+
+    expect(result.get(firstRecipe._id.toString())).toBe(firstImage);
+    expect(result.get(secondRecipe._id.toString())).toBe(secondImage);
+  });
+
+  it("returns an empty Map when the input array is empty", async () => {
+    const result = await getAttachedRecipeImageMediaAssets([]);
+
+    expect(result).toEqual(new Map());
+
+    expect(mocks.findAttachedRecipeImageMediaAssets).not.toHaveBeenCalled();
+  });
+
+  it("does not query the Repository when no Recipe has an image key", async () => {
+    const recipes = [
+      {
+        _id: objectId(),
+        imageKey: null,
+      },
+      {
+        _id: objectId(),
+        imageKey: undefined,
+      },
+      {
+        _id: objectId(),
+      },
+    ];
+
+    const result = await getAttachedRecipeImageMediaAssets(recipes);
+
+    expect(result).toEqual(new Map());
+
+    expect(mocks.findAttachedRecipeImageMediaAssets).not.toHaveBeenCalled();
+  });
+
+  it("maps only valid assets returned by the Repository", async () => {
+    const firstRecipe = {
+      _id: objectId(),
+      imageKey: "first-recipe-image",
+    };
+
+    const secondRecipe = {
+      _id: objectId(),
+      imageKey: "second-recipe-image",
+    };
+
+    const validImage = makeAttachedRecipeImageMediaAsset(
+      firstRecipe._id,
+      firstRecipe.imageKey
+    );
+
+    const invalidImage = makeAttachedRecipeImageMediaAsset(
+      secondRecipe._id,
+      secondRecipe.imageKey,
+      {
+        attachedToType: MEDIA_ENTITY_TYPES.CATEGORY,
+      }
+    );
+
+    mocks.findAttachedRecipeImageMediaAssets.mockResolvedValue([
+      validImage,
+      invalidImage,
+    ]);
+
+    const result = await getAttachedRecipeImageMediaAssets([
+      firstRecipe,
+      secondRecipe,
+    ]);
+
+    expect(result).toEqual(new Map([[firstRecipe._id.toString(), validImage]]));
+  });
+
+  it.each([
+    {
+      field: "file key",
+      overrides: {
+        fileKey: "another-file-key",
+      },
+    },
+    {
+      field: "purpose",
+      overrides: {
+        purpose: MEDIA_PURPOSES.CATEGORY_ICON,
+        attachedToType: MEDIA_ENTITY_TYPES.RECIPE,
+      },
+    },
+    {
+      field: "status",
+      overrides: {
+        status: MEDIA_STATUSES.DELETE_PENDING,
+      },
+    },
+    {
+      field: "attachment entity type",
+      overrides: {
+        attachedToType: MEDIA_ENTITY_TYPES.CATEGORY,
+      },
+    },
+    {
+      field: "attachment target",
+      overrides: {
+        attachedToId: objectId(),
+      },
+    },
+  ])(
+    "does not map a MediaAsset when its $field does not match",
+    async ({ overrides }) => {
+      const recipe = {
+        _id: objectId(),
+        imageKey: "recipe-image-file-123",
+      };
+
+      const invalidImage = makeAttachedRecipeImageMediaAsset(
+        recipe._id,
+        recipe.imageKey,
+        overrides
+      );
+
+      mocks.findAttachedRecipeImageMediaAssets.mockResolvedValue([
+        invalidImage,
+      ]);
+
+      const result = await getAttachedRecipeImageMediaAssets([recipe]);
+
+      expect(result).toEqual(new Map());
+    }
+  );
+
+  it("ignores assets that do not belong to a requested Recipe", async () => {
+    const recipe = {
+      _id: objectId(),
+      imageKey: "recipe-image-file-123",
+    };
+
+    const unrelatedImage = makeAttachedRecipeImageMediaAsset(
+      objectId(),
+      recipe.imageKey
+    );
+
+    mocks.findAttachedRecipeImageMediaAssets.mockResolvedValue([
+      unrelatedImage,
+    ]);
+
+    const result = await getAttachedRecipeImageMediaAssets([recipe]);
+
+    expect(result).toEqual(new Map());
+  });
+
+  it("throws when the input is not an array", async () => {
+    await expect(getAttachedRecipeImageMediaAssets(null)).rejects.toThrow(
+      TypeError
+    );
+
+    await expect(getAttachedRecipeImageMediaAssets({})).rejects.toThrow(
+      TypeError
+    );
+  });
+
+  it.each([null, undefined, {}, "invalid-recipe"])(
+    "throws when a Recipe entry is invalid (%s)",
+    async (recipe) => {
+      await expect(getAttachedRecipeImageMediaAssets([recipe])).rejects.toThrow(
+        TypeError
+      );
+
+      expect(mocks.findAttachedRecipeImageMediaAssets).not.toHaveBeenCalled();
+    }
+  );
+
+  it("rejects an invalid Recipe ID", async () => {
+    const recipe = {
+      _id: "invalid-object-id",
+      imageKey: "recipe-image-file-123",
+    };
+
+    await expectAppError(
+      getAttachedRecipeImageMediaAssets([recipe]),
+      ERROR_CODES.INVALID_REQUEST,
+      400
+    );
+
+    expect(mocks.findAttachedRecipeImageMediaAssets).not.toHaveBeenCalled();
+  });
+
+  it.each([123, "", "   ", "x".repeat(MEDIA_LIMITS.MAX_FILE_KEY_LENGTH + 1)])(
+    "rejects an invalid image key (%s)",
+    async (imageKey) => {
+      const recipe = {
+        _id: objectId(),
+        imageKey,
+      };
+
+      await expectAppError(
+        getAttachedRecipeImageMediaAssets([recipe]),
+        ERROR_CODES.INVALID_REQUEST,
+        400
+      );
+
+      expect(mocks.findAttachedRecipeImageMediaAssets).not.toHaveBeenCalled();
+    }
+  );
+
+  it("propagates Repository errors unchanged", async () => {
+    const recipe = {
+      _id: objectId(),
+      imageKey: "recipe-image-file-123",
+    };
+
+    const repositoryError = new Error("MongoDB query failed");
+
+    mocks.findAttachedRecipeImageMediaAssets.mockRejectedValue(repositoryError);
+
+    await expect(getAttachedRecipeImageMediaAssets([recipe])).rejects.toBe(
       repositoryError
     );
   });
