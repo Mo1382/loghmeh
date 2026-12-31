@@ -188,6 +188,52 @@ export function findAttachedMediaAsset(
 }
 
 /**
+ * Find attached User avatar MediaAssets in a single database query.
+ *
+ * Each reference contains:
+ *
+ * {
+ *   userId: ObjectId,
+ *   avatarKey: String
+ * }
+ *
+ * An asset is returned only when its file key, owner, purpose,
+ * status and attachment target match the corresponding User.
+ *
+ * Supports MongoDB transactions.
+ */
+export function findAttachedUserAvatarMediaAssets(avatarReferences, session) {
+  if (!Array.isArray(avatarReferences)) {
+    throw new TypeError("avatarReferences must be an array.");
+  }
+
+  if (avatarReferences.length === 0) {
+    return Promise.resolve([]);
+  }
+
+  const filters = avatarReferences.map(({ userId, avatarKey }) => {
+    if (userId == null || typeof avatarKey !== "string" || !avatarKey.trim()) {
+      throw new TypeError("Invalid User avatar reference.");
+    }
+
+    return {
+      fileKey: avatarKey,
+      ownerId: userId,
+      purpose: MEDIA_PURPOSES.USER_AVATAR,
+      status: MEDIA_STATUSES.ATTACHED,
+      attachedToType: MEDIA_ENTITY_TYPES.USER,
+      attachedToId: userId,
+    };
+  });
+
+  const query = MediaAsset.find({
+    $or: filters,
+  });
+
+  return applySession(query, session);
+}
+
+/**
  * ==========================================================================
  * Create
  * ==========================================================================

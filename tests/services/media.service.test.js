@@ -35,6 +35,7 @@ const mocks = vi.hoisted(() => ({
   attachUploadedMediaAsset: vi.fn(),
   createMediaAsset: vi.fn(),
   findMediaAssetByFileKey: vi.fn(),
+  findAttachedUserAvatarMediaAssets: vi.fn(),
   findMediaAssetById: vi.fn(),
   findExpiredUploadedMediaAssets: vi.fn(),
   findMediaAssetsPendingDeletion: vi.fn(),
@@ -52,6 +53,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/repositories/media.repository", () => ({
   attachUploadedMediaAsset: mocks.attachUploadedMediaAsset,
   createMediaAsset: mocks.createMediaAsset,
+  findAttachedUserAvatarMediaAssets: mocks.findAttachedUserAvatarMediaAssets,
   findMediaAssetByFileKey: mocks.findMediaAssetByFileKey,
   findMediaAssetById: mocks.findMediaAssetById,
   findExpiredUploadedMediaAssets: mocks.findExpiredUploadedMediaAssets,
@@ -79,6 +81,8 @@ vi.mock("@/lib/uploadthing/utapi", () => ({
 import {
   attachUploadedMediaAssetToEntity,
   cleanupExpiredUploadedMediaAssets,
+  getAttachedUserAvatarMediaAsset,
+  getAttachedUserAvatarMediaAssets,
   processPendingMediaAssetDeletion,
   registerUploadedMediaAsset,
   retryPendingMediaAssetDeletions,
@@ -166,6 +170,28 @@ function makeMediaAsset(uploadMetadata, overrides = {}) {
 }
 
 /**
+ * Build a valid attached User avatar MediaAsset fixture.
+ *
+ * The asset belongs to the specified User and is attached
+ * to the same User.
+ */
+function makeAttachedUserAvatarMediaAsset(userId, avatarKey, overrides = {}) {
+  return {
+    _id: objectId(),
+    fileKey: avatarKey,
+    ufsUrl: `https://test-app.ufs.sh/f/${avatarKey}`,
+    ownerId: userId,
+    purpose: MEDIA_PURPOSES.USER_AVATAR,
+    mimeType: "image/webp",
+    size: 250000,
+    status: MEDIA_STATUSES.ATTACHED,
+    attachedToType: MEDIA_ENTITY_TYPES.USER,
+    attachedToId: userId,
+    ...overrides,
+  };
+}
+
+/**
  * Build a MediaAsset waiting for physical deletion.
  */
 function makePendingMediaAsset(overrides = {}) {
@@ -228,6 +254,8 @@ beforeEach(() => {
 
   // Media Repository
   mocks.findMediaAssetByFileKey.mockResolvedValue(null);
+
+  mocks.findAttachedUserAvatarMediaAssets.mockResolvedValue([]);
 
   mocks.createMediaAsset.mockImplementation(async (data) => ({
     _id: objectId(),
@@ -926,6 +954,337 @@ describe("attachUploadedMediaAssetToEntity()", () => {
     await expect(
       attachUploadedMediaAssetToEntity(activeUser, buildAttachmentInput())
     ).rejects.toBe(repositoryError);
+  });
+});
+
+/**
+ * ============================================================================
+ * getAttachedUserAvatarMediaAsset()
+ * ============================================================================
+ */
+
+describe("getAttachedUserAvatarMediaAsset()", () => {
+  it("returns the valid attached avatar and forwards the session", async () => {
+    const userId = objectId();
+    const avatarKey = "avatar-file-123";
+    const session = { id: "mongo-session" };
+
+    const mediaAsset = makeAttachedUserAvatarMediaAsset(userId, avatarKey);
+
+    mocks.findMediaAssetByFileKey.mockResolvedValue(mediaAsset);
+
+    const result = await getAttachedUserAvatarMediaAsset(
+      userId,
+      `  ${avatarKey}  `,
+      session
+    );
+
+    expect(mocks.findMediaAssetByFileKey).toHaveBeenCalledWith(
+      avatarKey,
+      session
+    );
+
+    expect(result).toBe(mediaAsset);
+  });
+
+  it.each([null, undefined])(
+    "returns null without querying when avatarKey is %s",
+    async (avatarKey) => {
+      const result = await getAttachedUserAvatarMediaAsset(
+        objectId(),
+        avatarKey
+      );
+
+      expect(result).toBeNull();
+      expect(mocks.findMediaAssetByFileKey).not.toHaveBeenCalled();
+    }
+  );
+
+  it("returns null when the MediaAsset does not exist", async () => {
+    mocks.findMediaAssetByFileKey.mockResolvedValue(null);
+
+    const result = await getAttachedUserAvatarMediaAsset(
+      objectId(),
+      "avatar-file-123"
+    );
+
+    expect(result).toBeNull();
+
+    expect(mocks.findMediaAssetByFileKey).toHaveBeenCalledWith(
+      "avatar-file-123",
+      undefined
+    );
+  });
+
+  it.each([
+    {
+      field: "file key",
+      overrides: { fileKey: "another-file-key" },
+    },
+    {
+      field: "owner",
+      overrides: { ownerId: objectId() },
+    },
+    {
+      field: "purpose",
+      overrides: { purpose: MEDIA_PURPOSES.RECIPE_IMAGE },
+    },
+    {
+      field: "status",
+      overrides: { status: MEDIA_STATUSES.DELETE_PENDING },
+    },
+    {
+      field: "attachment entity type",
+      overrides: { attachedToType: MEDIA_ENTITY_TYPES.RECIPE },
+    },
+    {
+      field: "attachment target",
+      overrides: { attachedToId: objectId() },
+    },
+  ])(
+    "returns null when the MediaAsset $field does not match",
+    async ({ overrides }) => {
+      const userId = objectId();
+      const avatarKey = "avatar-file-123";
+
+      const mediaAsset = makeAttachedUserAvatarMediaAsset(
+        userId,
+        avatarKey,
+        overrides
+      );
+
+      mocks.findMediaAssetByFileKey.mockResolvedValue(mediaAsset);
+
+      const result = await getAttachedUserAvatarMediaAsset(userId, avatarKey);
+
+      expect(result).toBeNull();
+    }
+  );
+
+  it("rejects an invalid User ID", async () => {
+    await expectAppError(
+      getAttachedUserAvatarMediaAsset("invalid-object-id", "avatar-file-123"),
+      ERROR_CODES.INVALID_REQUEST,
+      400
+    );
+
+    expect(mocks.findMediaAssetByFileKey).not.toHaveBeenCalled();
+  });
+
+  it.each([123, "", "   ", "x".repeat(MEDIA_LIMITS.MAX_FILE_KEY_LENGTH + 1)])(
+    "rejects an invalid avatar key (%s)",
+    async (avatarKey) => {
+      await expectAppError(
+        getAttachedUserAvatarMediaAsset(objectId(), avatarKey),
+        ERROR_CODES.INVALID_REQUEST,
+        400
+      );
+
+      expect(mocks.findMediaAssetByFileKey).not.toHaveBeenCalled();
+    }
+  );
+});
+
+/**
+ * ============================================================================
+ * getAttachedUserAvatarMediaAssets()
+ * ============================================================================
+ */
+
+describe("getAttachedUserAvatarMediaAssets()", () => {
+  it("returns attached avatars mapped to their corresponding User IDs", async () => {
+    const firstUser = makeUser({
+      avatarKey: "  first-avatar-key  ",
+    });
+
+    const secondUser = makeUser({
+      avatarKey: "second-avatar-key",
+    });
+
+    const firstAvatar = makeAttachedUserAvatarMediaAsset(
+      firstUser._id,
+      "first-avatar-key"
+    );
+
+    const secondAvatar = makeAttachedUserAvatarMediaAsset(
+      secondUser._id,
+      "second-avatar-key"
+    );
+
+    const session = { id: "mongo-session" };
+
+    mocks.findAttachedUserAvatarMediaAssets.mockResolvedValue([
+      firstAvatar,
+      secondAvatar,
+    ]);
+
+    const result = await getAttachedUserAvatarMediaAssets(
+      [firstUser, secondUser],
+      session
+    );
+
+    expect(mocks.findAttachedUserAvatarMediaAssets).toHaveBeenCalledWith(
+      [
+        {
+          userId: firstUser._id,
+          avatarKey: "first-avatar-key",
+        },
+        {
+          userId: secondUser._id,
+          avatarKey: "second-avatar-key",
+        },
+      ],
+      session
+    );
+
+    expect(mocks.findAttachedUserAvatarMediaAssets).toHaveBeenCalledTimes(1);
+
+    expect(result).toEqual(
+      new Map([
+        [firstUser._id.toString(), firstAvatar],
+        [secondUser._id.toString(), secondAvatar],
+      ])
+    );
+  });
+
+  it("returns an empty Map when the input array is empty", async () => {
+    const result = await getAttachedUserAvatarMediaAssets([]);
+
+    expect(result).toEqual(new Map());
+
+    expect(mocks.findAttachedUserAvatarMediaAssets).not.toHaveBeenCalled();
+  });
+
+  it("does not query the Repository when no User has an avatar", async () => {
+    const users = [
+      makeUser({ avatarKey: null }),
+      makeUser({ avatarKey: undefined }),
+      makeUser(),
+    ];
+
+    const result = await getAttachedUserAvatarMediaAssets(users);
+
+    expect(result).toEqual(new Map());
+
+    expect(mocks.findAttachedUserAvatarMediaAssets).not.toHaveBeenCalled();
+  });
+
+  it("maps only valid assets returned by the Repository", async () => {
+    const firstUser = makeUser({
+      avatarKey: "first-avatar-key",
+    });
+
+    const secondUser = makeUser({
+      avatarKey: "second-avatar-key",
+    });
+
+    const validAvatar = makeAttachedUserAvatarMediaAsset(
+      firstUser._id,
+      firstUser.avatarKey
+    );
+
+    const invalidAvatar = makeAttachedUserAvatarMediaAsset(
+      secondUser._id,
+      secondUser.avatarKey,
+      {
+        ownerId: objectId(),
+      }
+    );
+
+    mocks.findAttachedUserAvatarMediaAssets.mockResolvedValue([
+      validAvatar,
+      invalidAvatar,
+    ]);
+
+    const result = await getAttachedUserAvatarMediaAssets([
+      firstUser,
+      secondUser,
+    ]);
+
+    expect(result).toEqual(new Map([[firstUser._id.toString(), validAvatar]]));
+  });
+
+  it("ignores assets that do not belong to a requested User", async () => {
+    const user = makeUser({
+      avatarKey: "avatar-file-123",
+    });
+
+    const unrelatedAvatar = makeAttachedUserAvatarMediaAsset(
+      objectId(),
+      "avatar-file-123"
+    );
+
+    mocks.findAttachedUserAvatarMediaAssets.mockResolvedValue([
+      unrelatedAvatar,
+    ]);
+
+    const result = await getAttachedUserAvatarMediaAssets([user]);
+
+    expect(result).toEqual(new Map());
+  });
+
+  it("throws when the input is not an array", async () => {
+    await expect(getAttachedUserAvatarMediaAssets(null)).rejects.toThrow(
+      TypeError
+    );
+
+    await expect(getAttachedUserAvatarMediaAssets({})).rejects.toThrow(
+      TypeError
+    );
+  });
+
+  it.each([null, undefined, {}, "invalid-user"])(
+    "throws when a User entry is invalid (%s)",
+    async (user) => {
+      await expect(getAttachedUserAvatarMediaAssets([user])).rejects.toThrow(
+        TypeError
+      );
+
+      expect(mocks.findAttachedUserAvatarMediaAssets).not.toHaveBeenCalled();
+    }
+  );
+
+  it("rejects an invalid User ID", async () => {
+    const user = makeUser({
+      _id: "invalid-object-id",
+      avatarKey: "avatar-file-123",
+    });
+
+    await expectAppError(
+      getAttachedUserAvatarMediaAssets([user]),
+      ERROR_CODES.INVALID_REQUEST,
+      400
+    );
+
+    expect(mocks.findAttachedUserAvatarMediaAssets).not.toHaveBeenCalled();
+  });
+
+  it("rejects an invalid avatar key", async () => {
+    const user = makeUser({
+      avatarKey: "   ",
+    });
+
+    await expectAppError(
+      getAttachedUserAvatarMediaAssets([user]),
+      ERROR_CODES.INVALID_REQUEST,
+      400
+    );
+
+    expect(mocks.findAttachedUserAvatarMediaAssets).not.toHaveBeenCalled();
+  });
+
+  it("propagates Repository errors unchanged", async () => {
+    const user = makeUser({
+      avatarKey: "avatar-file-123",
+    });
+
+    const repositoryError = new Error("MongoDB query failed");
+
+    mocks.findAttachedUserAvatarMediaAssets.mockRejectedValue(repositoryError);
+
+    await expect(getAttachedUserAvatarMediaAssets([user])).rejects.toBe(
+      repositoryError
+    );
   });
 });
 

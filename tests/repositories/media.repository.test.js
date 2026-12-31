@@ -14,6 +14,7 @@ import {
   attachUploadedMediaAsset,
   createMediaAsset,
   findAttachedMediaAsset,
+  findAttachedUserAvatarMediaAssets,
   findExpiredUploadedMediaAssets,
   findMediaAssetByFileKey,
   findMediaAssetById,
@@ -138,6 +139,21 @@ async function createAttachedMediaAsset(overrides = {}) {
     status: MEDIA_STATUSES.ATTACHED,
     purpose,
     ...buildAttachmentData(purpose),
+    ...overrides,
+  });
+}
+
+/**
+ * Build a valid attached User avatar MediaAsset.
+ *
+ * The uploader and attachment target are the same User.
+ */
+async function createAttachedUserAvatar(userId, overrides = {}) {
+  return createAttachedMediaAsset({
+    ownerId: userId,
+    purpose: MEDIA_PURPOSES.USER_AVATAR,
+    attachedToType: MEDIA_ENTITY_TYPES.USER,
+    attachedToId: userId,
     ...overrides,
   });
 }
@@ -445,6 +461,222 @@ describe("findAttachedMediaAsset()", () => {
     });
 
     expect(result).toBeNull();
+  });
+});
+
+/**
+ * ============================================================================
+ * findAttachedUserAvatarMediaAssets()
+ * ============================================================================
+ */
+
+describe("findAttachedUserAvatarMediaAssets()", () => {
+  it("finds attached avatar assets for multiple Users", async () => {
+    const firstUserId = new mongoose.Types.ObjectId();
+    const secondUserId = new mongoose.Types.ObjectId();
+    const unrelatedUserId = new mongoose.Types.ObjectId();
+
+    const firstAvatar = await createAttachedUserAvatar(firstUserId);
+    const secondAvatar = await createAttachedUserAvatar(secondUserId);
+
+    // This avatar must not be returned because it was not requested.
+    await createAttachedUserAvatar(unrelatedUserId);
+
+    const result = await findAttachedUserAvatarMediaAssets([
+      {
+        userId: firstUserId,
+        avatarKey: firstAvatar.fileKey,
+      },
+      {
+        userId: secondUserId,
+        avatarKey: secondAvatar.fileKey,
+      },
+    ]);
+
+    expect(result).toHaveLength(2);
+
+    expect(result.map((asset) => asset._id.toString())).toEqual(
+      expect.arrayContaining([
+        firstAvatar._id.toString(),
+        secondAvatar._id.toString(),
+      ])
+    );
+  });
+
+  it("returns an empty array when no avatar references are provided", async () => {
+    const result = await findAttachedUserAvatarMediaAssets([]);
+
+    expect(result).toEqual([]);
+  });
+
+  it("returns no asset when the file key does not match", async () => {
+    const userId = new mongoose.Types.ObjectId();
+
+    await createAttachedUserAvatar(userId);
+
+    const result = await findAttachedUserAvatarMediaAssets([
+      {
+        userId,
+        avatarKey: "another-file-key",
+      },
+    ]);
+
+    expect(result).toHaveLength(0);
+  });
+
+  it("returns no asset when the owner does not match", async () => {
+    const userId = new mongoose.Types.ObjectId();
+    const anotherOwnerId = new mongoose.Types.ObjectId();
+
+    const mediaAsset = await createAttachedUserAvatar(userId, {
+      ownerId: anotherOwnerId,
+    });
+
+    const result = await findAttachedUserAvatarMediaAssets([
+      {
+        userId,
+        avatarKey: mediaAsset.fileKey,
+      },
+    ]);
+
+    expect(result).toHaveLength(0);
+  });
+
+  it("returns no asset when the attachment target does not match", async () => {
+    const userId = new mongoose.Types.ObjectId();
+    const anotherUserId = new mongoose.Types.ObjectId();
+
+    const mediaAsset = await createAttachedUserAvatar(userId, {
+      attachedToId: anotherUserId,
+    });
+
+    const result = await findAttachedUserAvatarMediaAssets([
+      {
+        userId,
+        avatarKey: mediaAsset.fileKey,
+      },
+    ]);
+
+    expect(result).toHaveLength(0);
+  });
+
+  it("returns no asset when the purpose is not USER_AVATAR", async () => {
+    const userId = new mongoose.Types.ObjectId();
+
+    const mediaAsset = await createAttachedMediaAsset({
+      ownerId: userId,
+      purpose: MEDIA_PURPOSES.RECIPE_IMAGE,
+      attachedToType: MEDIA_ENTITY_TYPES.RECIPE,
+      attachedToId: userId,
+    });
+
+    const result = await findAttachedUserAvatarMediaAssets([
+      {
+        userId,
+        avatarKey: mediaAsset.fileKey,
+      },
+    ]);
+
+    expect(result).toHaveLength(0);
+  });
+
+  it("returns no asset when the status is not ATTACHED", async () => {
+    const userId = new mongoose.Types.ObjectId();
+
+    const mediaAsset = await createAttachedUserAvatar(userId, {
+      status: MEDIA_STATUSES.DELETE_PENDING,
+    });
+
+    const result = await findAttachedUserAvatarMediaAssets([
+      {
+        userId,
+        avatarKey: mediaAsset.fileKey,
+      },
+    ]);
+
+    expect(result).toHaveLength(0);
+  });
+
+  it("returns no asset when the attachment entity type does not match", async () => {
+    const userId = new mongoose.Types.ObjectId();
+
+    // Deliberately insert an inconsistent record to test the repository filter.
+    const mediaAsset = await insertRawMediaAsset({
+      ownerId: userId,
+      purpose: MEDIA_PURPOSES.USER_AVATAR,
+      status: MEDIA_STATUSES.ATTACHED,
+      attachedToType: MEDIA_ENTITY_TYPES.RECIPE,
+      attachedToId: userId,
+    });
+
+    const result = await findAttachedUserAvatarMediaAssets([
+      {
+        userId,
+        avatarKey: mediaAsset.fileKey,
+      },
+    ]);
+
+    expect(result).toHaveLength(0);
+  });
+
+  it("throws when avatar references are not an array", () => {
+    expect(() => findAttachedUserAvatarMediaAssets(null)).toThrow(TypeError);
+    expect(() => findAttachedUserAvatarMediaAssets({})).toThrow(TypeError);
+  });
+
+  it.each([
+    {
+      userId: null,
+      avatarKey: "avatar-file",
+    },
+    {
+      userId: undefined,
+      avatarKey: "avatar-file",
+    },
+    {
+      userId: new mongoose.Types.ObjectId(),
+      avatarKey: null,
+    },
+    {
+      userId: new mongoose.Types.ObjectId(),
+      avatarKey: undefined,
+    },
+    {
+      userId: new mongoose.Types.ObjectId(),
+      avatarKey: "",
+    },
+    {
+      userId: new mongoose.Types.ObjectId(),
+      avatarKey: "   ",
+    },
+    {
+      userId: new mongoose.Types.ObjectId(),
+      avatarKey: 123,
+    },
+  ])("throws when an avatar reference is invalid: $avatarKey", (reference) => {
+    expect(() => findAttachedUserAvatarMediaAssets([reference])).toThrow(
+      TypeError
+    );
+  });
+
+  it("does not combine User IDs and avatar keys across different references", async () => {
+    const firstUserId = new mongoose.Types.ObjectId();
+    const secondUserId = new mongoose.Types.ObjectId();
+
+    const secondAvatar = await createAttachedUserAvatar(secondUserId);
+
+    const result = await findAttachedUserAvatarMediaAssets([
+      {
+        userId: firstUserId,
+        avatarKey: secondAvatar.fileKey,
+      },
+      {
+        userId: secondUserId,
+        avatarKey: "non-existing-file-key",
+      },
+    ]);
+
+    expect(result).toHaveLength(0);
   });
 });
 
@@ -1259,5 +1491,68 @@ describe("Media Repository - MongoDB transactions", () => {
     const storedMediaAsset = await findMediaAssetById(createdMediaAssetId);
 
     expect(storedMediaAsset).toBeNull();
+  });
+
+  it("uses the provided session when finding attached User avatar MediaAssets", async () => {
+    const session = await mongoose.startSession();
+
+    const userId = new mongoose.Types.ObjectId();
+
+    const mediaAssetData = buildValidMediaAssetData({
+      ownerId: userId,
+      purpose: MEDIA_PURPOSES.USER_AVATAR,
+    });
+
+    let avatarKey;
+
+    try {
+      await session.withTransaction(async () => {
+        const mediaAsset = await createMediaAsset(mediaAssetData, session);
+
+        avatarKey = mediaAsset.fileKey;
+
+        const attachedMediaAsset = await attachUploadedMediaAsset(
+          {
+            fileKey: avatarKey,
+            ownerId: userId,
+            purpose: MEDIA_PURPOSES.USER_AVATAR,
+            attachedToType: MEDIA_ENTITY_TYPES.USER,
+            attachedToId: userId,
+          },
+          session
+        );
+
+        expect(attachedMediaAsset).not.toBeNull();
+        expect(attachedMediaAsset.status).toBe(MEDIA_STATUSES.ATTACHED);
+
+        const result = await findAttachedUserAvatarMediaAssets(
+          [
+            {
+              userId,
+              avatarKey,
+            },
+          ],
+          session
+        );
+
+        expect(result).toHaveLength(1);
+        expect(result[0]._id.toString()).toBe(
+          attachedMediaAsset._id.toString()
+        );
+      });
+    } finally {
+      await session.endSession();
+    }
+
+    // The asset must remain available after the transaction commits.
+    const storedAssets = await findAttachedUserAvatarMediaAssets([
+      {
+        userId,
+        avatarKey,
+      },
+    ]);
+
+    expect(storedAssets).toHaveLength(1);
+    expect(storedAssets[0].status).toBe(MEDIA_STATUSES.ATTACHED);
   });
 });

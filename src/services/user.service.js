@@ -11,6 +11,16 @@ import {
 } from "@/repositories/user.repository";
 
 import {
+  attachUploadedMediaAssetToEntity,
+  getAttachedUserAvatarMediaAsset,
+  getAttachedUserAvatarMediaAssets,
+  processPendingMediaAssetDeletion,
+  scheduleMediaAssetDeletion,
+} from "@/services/media.service";
+
+import { MEDIA_ENTITY_TYPES, MEDIA_PURPOSES } from "@/constants/media";
+
+import {
   ACCOUNT_STATUSES,
   CURSOR_RESOURCES,
   USER_SORTS,
@@ -301,13 +311,12 @@ function throwUserMutationFailure(reason) {
  * Map a User document to the fields that may be shown publicly.
  * Email, role, password, lifecycle fields and other internal data are excluded.
  */
-function toPublicUser(user) {
+function toPublicUser(user, avatarMedia = null) {
   const data = user.toObject ? user.toObject() : { ...user };
 
   const publicUser = pickAllowedFields(data, [
     "_id",
     "username",
-    "avatar",
     "bio",
     "title",
     "socialLinks",
@@ -322,7 +331,7 @@ function toPublicUser(user) {
   return {
     id: publicUser._id.toString(),
     username: publicUser.username,
-    avatar: publicUser.avatar,
+    avatar: avatarMedia?.ufsUrl ?? null,
     bio: publicUser.bio,
     title: publicUser.title,
     socialLinks: publicUser.socialLinks,
@@ -334,7 +343,7 @@ function toPublicUser(user) {
  * Map a User document to a safe private response for the authenticated user/admin.
  * Sensitive fields such as password, deletedAt and sessionVersion are omitted.
  */
-function toPrivateUser(user) {
+function toPrivateUser(user, avatarMedia = null) {
   const data = user.toObject ? user.toObject() : { ...user };
 
   const stats = pickAllowedFields(data.stats ?? {}, [
@@ -347,7 +356,7 @@ function toPrivateUser(user) {
     id: data._id.toString(),
     username: data.username,
     email: data.email,
-    avatar: data.avatar,
+    avatar: avatarMedia?.ufsUrl ?? null,
     bio: data.bio,
     title: data.title,
     role: data.role,
@@ -415,7 +424,12 @@ export async function getUserById(userId) {
     });
   }
 
-  return toPublicUser(user);
+  const avatarMedia = await getAttachedUserAvatarMediaAsset(
+    user._id,
+    user.avatarKey
+  );
+
+  return toPublicUser(user, avatarMedia);
 }
 
 /**
@@ -438,7 +452,12 @@ export async function getUserByUsername(username) {
     });
   }
 
-  return toPublicUser(user);
+  const avatarMedia = await getAttachedUserAvatarMediaAsset(
+    user._id,
+    user.avatarKey
+  );
+
+  return toPublicUser(user, avatarMedia);
 }
 
 // Public user listing with cursor-based pagination.
@@ -487,8 +506,13 @@ export async function getUsers({
   const lastUser = visibleUsers[visibleUsers.length - 1];
   const nextCursor = hasMore ? createNextCursor(lastUser, sort) : null;
 
+  const avatarMediaByUserId =
+    await getAttachedUserAvatarMediaAssets(visibleUsers);
+
   return {
-    users: visibleUsers.map(toPublicUser),
+    users: visibleUsers.map((user) =>
+      toPublicUser(user, avatarMediaByUserId.get(user._id.toString()))
+    ),
     nextCursor,
     hasMore,
   };
@@ -498,12 +522,13 @@ export async function getUsers({
 
 /**
  * Update the authenticated user's editable profile fields.
- * The target user is derived from the authenticated account, not caller input.
+ *
+ * Avatar changes and their corresponding MediaAsset lifecycle
+ * transitions are performed atomically in a MongoDB transaction.
  */
 export async function updateUserProfile(currentUser, updates) {
   const user = await requireActiveAuthenticatedUser(currentUser);
 
-  // Validate profile data at the service boundary before calling the repository.
   const validation = updateUserProfileSchema.safeParse(updates);
 
   if (!validation.success) {
@@ -515,15 +540,122 @@ export async function updateUserProfile(currentUser, updates) {
     );
   }
 
-  const updatedUser = await updateUserProfileById(user._id, validation.data);
+  const hasAvatarKey = Object.hasOwn(validation.data, "avatarKey");
 
-  if (!updatedUser) {
-    throw new AppError(ERROR_CODES.USER_NOT_FOUND, "کاربر پیدا نشد.", {
-      statusCode: 404,
-    });
+  // Updates without avatar changes do not require a MongoDB transaction.
+  if (!hasAvatarKey) {
+    const updatedUser = await updateUserProfileById(user._id, validation.data);
+
+    if (!updatedUser) {
+      throw new AppError(ERROR_CODES.USER_NOT_FOUND, "کاربر پیدا نشد.", {
+        statusCode: 404,
+      });
+    }
+
+    const avatarMedia = await getAttachedUserAvatarMediaAsset(
+      updatedUser._id,
+      updatedUser.avatarKey
+    );
+
+    return toPrivateUser(updatedUser, avatarMedia);
   }
 
-  return toPrivateUser(updatedUser);
+  const session = await mongoose.startSession();
+
+  let updatedUser = null;
+  let avatarMedia = null;
+  let oldAvatarMediaAssetId = null;
+
+  try {
+    await session.withTransaction(async () => {
+      // Reset captured values in case the transaction callback is retried.
+      updatedUser = null;
+      avatarMedia = null;
+      oldAvatarMediaAssetId = null;
+
+      // Recheck the authenticated User inside the transaction.
+      const freshUser = await requireActiveAuthenticatedUser(
+        currentUser,
+        session
+      );
+
+      const currentAvatarMedia = await getAttachedUserAvatarMediaAsset(
+        freshUser._id,
+        freshUser.avatarKey,
+        session
+      );
+
+      const nextAvatarKey = validation.data.avatarKey;
+
+      // Avoid unnecessary MediaAsset transitions when the key is unchanged.
+      if (nextAvatarKey !== freshUser.avatarKey) {
+        // The old asset must leave ATTACHED before the new one is attached.
+        if (currentAvatarMedia) {
+          const pendingAvatarMedia = await scheduleMediaAssetDeletion(
+            currentAvatarMedia._id,
+            session
+          );
+
+          if (!pendingAvatarMedia) {
+            throw new AppError(
+              ERROR_CODES.INTERNAL_SERVER_ERROR,
+              "تغییر وضعیت تصویر پروفایل فعلی امکان‌پذیر نیست.",
+              { statusCode: 500 }
+            );
+          }
+
+          oldAvatarMediaAssetId = pendingAvatarMedia._id;
+        }
+
+        // A null key means the user requested avatar removal.
+        if (nextAvatarKey !== null) {
+          avatarMedia = await attachUploadedMediaAssetToEntity(
+            freshUser,
+            {
+              fileKey: nextAvatarKey,
+              purpose: MEDIA_PURPOSES.USER_AVATAR,
+              attachedToType: MEDIA_ENTITY_TYPES.USER,
+              attachedToId: freshUser._id,
+            },
+            session
+          );
+        }
+      } else {
+        // The current avatar remains unchanged.
+        avatarMedia = currentAvatarMedia;
+      }
+
+      // Persist the profile update in the same transaction.
+      updatedUser = await updateUserProfileById(
+        freshUser._id,
+        validation.data,
+        session
+      );
+
+      if (!updatedUser) {
+        throw new AppError(ERROR_CODES.USER_NOT_FOUND, "کاربر پیدا نشد.", {
+          statusCode: 404,
+        });
+      }
+    });
+  } finally {
+    await session.endSession();
+  }
+
+  // Physical UploadThing deletion must happen only after transaction commit.
+  // Failure here must not turn an already committed profile update into failure.
+  if (oldAvatarMediaAssetId) {
+    try {
+      await processPendingMediaAssetDeletion(oldAvatarMediaAssetId);
+    } catch (error) {
+      console.error("Could not process the previous User avatar deletion.", {
+        mediaAssetId: oldAvatarMediaAssetId.toString(),
+        error,
+      });
+    }
+  }
+
+  return toPrivateUser(updatedUser, avatarMedia);
 }
 
 // Administrative account-status management.
@@ -568,5 +700,10 @@ export async function changeAccountStatus(
     throwUserMutationFailure(result.reason);
   }
 
-  return toPrivateUser(result.user);
+  const avatarMedia = await getAttachedUserAvatarMediaAsset(
+    result.user._id,
+    result.user.avatarKey
+  );
+
+  return toPrivateUser(result.user, avatarMedia);
 }

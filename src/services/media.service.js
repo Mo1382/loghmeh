@@ -3,6 +3,7 @@ import "server-only";
 import {
   attachUploadedMediaAsset,
   createMediaAsset,
+  findAttachedUserAvatarMediaAssets,
   findMediaAssetByFileKey,
   findMediaAssetById,
   findExpiredUploadedMediaAssets,
@@ -157,6 +158,29 @@ function normalizeUploadedMediaMetadata(uploadMetadata) {
     mimeType: normalizedMimeType,
     size,
   };
+}
+
+/**
+ * Check whether a MediaAsset is the valid attached avatar of a User.
+ *
+ * The asset must match the User's file key, ownership, purpose,
+ * lifecycle status and attachment target.
+ */
+function isAttachedUserAvatarMediaAsset(mediaAsset, userId, avatarKey) {
+  if (!mediaAsset || userId == null || typeof avatarKey !== "string") {
+    return false;
+  }
+
+  const normalizedUserId = userId.toString();
+
+  return (
+    mediaAsset.fileKey === avatarKey &&
+    mediaAsset.ownerId?.toString() === normalizedUserId &&
+    mediaAsset.purpose === MEDIA_PURPOSES.USER_AVATAR &&
+    mediaAsset.status === MEDIA_STATUSES.ATTACHED &&
+    mediaAsset.attachedToType === MEDIA_ENTITY_TYPES.USER &&
+    mediaAsset.attachedToId?.toString() === normalizedUserId
+  );
 }
 
 /**
@@ -386,6 +410,132 @@ export async function attachUploadedMediaAssetToEntity(
 
     throw error;
   }
+}
+
+/**
+ * ============================================================================
+ * User Avatar Resolution
+ * ============================================================================
+ */
+
+/**
+ * Resolve the currently attached avatar MediaAsset for a User.
+ *
+ * The asset must:
+ *
+ * - Match the User's avatarKey.
+ * - Belong to the same User.
+ * - Have USER_AVATAR purpose.
+ * - Be in ATTACHED status.
+ * - Be attached to the specified User.
+ *
+ * Returns the matching MediaAsset or null when no valid avatar exists.
+ *
+ * Supports MongoDB transactions.
+ */
+export async function getAttachedUserAvatarMediaAsset(
+  userId,
+  avatarKey,
+  session
+) {
+  assertValidObjectId(userId, "user ID");
+
+  // A User without an avatar does not require a database lookup.
+  if (avatarKey == null) {
+    return null;
+  }
+
+  const normalizedFileKey = normalizeFileKey(avatarKey);
+
+  const mediaAsset = await findMediaAssetByFileKey(normalizedFileKey, session);
+
+  if (!isAttachedUserAvatarMediaAsset(mediaAsset, userId, normalizedFileKey)) {
+    return null;
+  }
+
+  return mediaAsset;
+}
+
+/**
+ * Resolve attached avatar MediaAssets for multiple Users.
+ *
+ * Only valid avatar references are queried.
+ *
+ * Returns a Map:
+ *
+ *   Map<User ID string, MediaAsset>
+ *
+ * Users without an avatar or without a matching attached MediaAsset
+ * are omitted from the result.
+ *
+ * Uses a single repository query instead of one query per User.
+ *
+ * Supports MongoDB transactions.
+ */
+export async function getAttachedUserAvatarMediaAssets(users, session) {
+  if (!Array.isArray(users)) {
+    throw new TypeError("users must be an array.");
+  }
+
+  if (users.length === 0) {
+    return new Map();
+  }
+
+  const referencesByUserId = new Map();
+
+  for (const user of users) {
+    if (!user || typeof user !== "object" || user._id == null) {
+      throw new TypeError("Every User must have a valid ID.");
+    }
+
+    assertValidObjectId(user._id, "user ID");
+
+    // Users without an avatar do not need a MediaAsset lookup.
+    if (user.avatarKey == null) {
+      continue;
+    }
+
+    const userId = user._id.toString();
+    const avatarKey = normalizeFileKey(user.avatarKey);
+
+    referencesByUserId.set(userId, {
+      userId: user._id,
+      avatarKey,
+    });
+  }
+
+  const avatarReferences = [...referencesByUserId.values()];
+
+  if (avatarReferences.length === 0) {
+    return new Map();
+  }
+
+  const mediaAssets = await findAttachedUserAvatarMediaAssets(
+    avatarReferences,
+    session
+  );
+
+  const avatarMediaByUserId = new Map();
+
+  for (const mediaAsset of mediaAssets) {
+    const userId = mediaAsset.attachedToId?.toString();
+    const reference = referencesByUserId.get(userId);
+
+    if (
+      !reference ||
+      !isAttachedUserAvatarMediaAsset(
+        mediaAsset,
+        reference.userId,
+        reference.avatarKey
+      )
+    ) {
+      continue;
+    }
+
+    avatarMediaByUserId.set(userId, mediaAsset);
+  }
+
+  return avatarMediaByUserId;
 }
 
 /**
