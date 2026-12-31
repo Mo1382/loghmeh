@@ -97,7 +97,19 @@ export const updateUserProfileSchema = z
   })
   .strict()
   .superRefine((data, ctx) => {
-    if (Object.keys(data).length === 0) {
+    const hasSocialLinkUpdates =
+      data.socialLinks !== undefined &&
+      data.socialLinks !== null &&
+      typeof data.socialLinks === "object" &&
+      !Array.isArray(data.socialLinks) &&
+      Object.keys(data.socialLinks).length > 0;
+
+    const hasEffectiveUpdate =
+      data.avatarKey !== undefined ||
+      data.bio !== undefined ||
+      hasSocialLinkUpdates;
+
+    if (!hasEffectiveUpdate) {
       ctx.addIssue({
         code: "custom",
         message: "حداقل یکی از فیلدهای پروفایل باید ارسال شود.",

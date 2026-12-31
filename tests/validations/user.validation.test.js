@@ -139,16 +139,26 @@ describe("usernameSchema", () => {
  * updateUserProfileSchema
  * ============================================================================
  *
- * The profile update object and socialLinks object may be empty.
+ * The profile update must contain at least one effective change.
+ *
+ * An empty socialLinks object is allowed only alongside another
+ * effective profile update.
+ *
  * Explicitly supplied undefined values remain invalid.
  */
 
 describe("updateUserProfileSchema", () => {
   describe("General object behavior", () => {
-    test("accepts an empty update object", () => {
-      const result = expectValid(updateUserProfileSchema, {});
+    test("rejects an empty update object", () => {
+      const result = expectInvalid(updateUserProfileSchema, {});
 
-      expect(result.data).toEqual({});
+      expect(result.error.issues).toContainEqual(
+        expect.objectContaining({
+          code: "custom",
+          path: [],
+          message: "حداقل یکی از فیلدهای پروفایل باید ارسال شود.",
+        })
+      );
     });
 
     test("accepts an update containing only bio", () => {
@@ -362,12 +372,18 @@ describe("updateUserProfileSchema", () => {
       });
     });
 
-    test("accepts an empty socialLinks object", () => {
-      const result = expectValid(updateUserProfileSchema, {
+    test("rejects an empty socialLinks object when it is the only update", () => {
+      const result = expectInvalid(updateUserProfileSchema, {
         socialLinks: {},
       });
 
-      expect(result.data.socialLinks).toEqual({});
+      expect(result.error.issues).toContainEqual(
+        expect.objectContaining({
+          code: "custom",
+          path: [],
+          message: "حداقل یکی از فیلدهای پروفایل باید ارسال شود.",
+        })
+      );
     });
 
     test("accepts empty socialLinks alongside another field", () => {
@@ -526,7 +542,7 @@ describe("updateUserProfileSchema", () => {
    * --------------------------------------------------------------------------
    */
 
-  describe("Telegram URL", () => {
+  describe("Telegram URLs", () => {
     test.each(["https://t.me/test-user", "https://telegram.me/test-user"])(
       "accepts %s",
       (url) => {
@@ -572,7 +588,7 @@ describe("updateUserProfileSchema", () => {
    * --------------------------------------------------------------------------
    */
 
-  describe("X URL", () => {
+  describe("X URLs", () => {
     test.each(["https://x.com/test-user", "https://twitter.com/test-user"])(
       "accepts %s",
       (url) => {
